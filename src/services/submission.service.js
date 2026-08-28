@@ -1,7 +1,7 @@
 const db = require("../database");
-
 const notificationService = require("./notification.service");
 const geoService = require("./geo.service");
+const jobService = require("./job.service");
 
 // ============================================================
 // HELPERS
@@ -322,17 +322,24 @@ async function createSubmission(widgetId, data, ip = null) {
   // Notification failure must never make the already-stored
   // submission fail.
 
-  try {
-    await notificationService.sendPromoNotification(
-      cleanEmail,
+ try {
+  jobService.enqueue(
+    "promo-notification",
+    notificationService.sendPromoNotification,
+    {
+      email: cleanEmail,
       promoCode
-    );
-  } catch (error) {
-    console.error(
-      "Notification failed:",
-      error.message
-    );
-  }
+    }
+  );
+} catch (error) {
+  // Queue failure is also non-critical.
+  //
+  // The submission has already been stored successfully.
+  console.error(
+    "Unable to queue notification job:",
+    error.message
+  );
+}
 
   // ==========================================================
   // SUCCESS
