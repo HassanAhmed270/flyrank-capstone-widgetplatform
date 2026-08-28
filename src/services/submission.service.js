@@ -1,7 +1,7 @@
 const db = require("../database");
+
 const notificationService = require("./notification.service");
 const geoService = require("./geo.service");
-
 
 // ============================================================
 // HELPERS
@@ -16,18 +16,11 @@ function generatePromoCode() {
   return `SAVE-${randomPart}`;
 }
 
-
 function validatePositiveId(value, fieldName) {
   const id = Number(value);
 
-  if (
-    !Number.isInteger(id) ||
-    id <= 0
-  ) {
-    const error = new Error(
-      `Invalid ${fieldName}`
-    );
-
+  if (!Number.isInteger(id) || id <= 0) {
+    const error = new Error(`Invalid ${fieldName}`);
     error.status = 400;
     throw error;
   }
@@ -35,33 +28,18 @@ function validatePositiveId(value, fieldName) {
   return id;
 }
 
-
 // ============================================================
 // CREATE PUBLIC SUBMISSION
 // ============================================================
 
-async function createSubmission(
-  widgetId,
-  data,
-  ip = null
-) {
+async function createSubmission(widgetId, data, ip = null) {
+  const id = validatePositiveId(widgetId, "widget ID");
 
-  const id =
-    validatePositiveId(
-      widgetId,
-      "widget ID"
-    );
+  const { email, website } = data || {};
 
-
-  const {
-    email,
-    website
-  } = data || {};
-
-
-  // ----------------------------------------------------------
-  // Honeypot
-  // ----------------------------------------------------------
+  // ==========================================================
+  // HONEYPOT
+  // ==========================================================
 
   if (
     website &&
@@ -73,163 +51,122 @@ async function createSubmission(
     };
   }
 
+  // ==========================================================
+  // EMAIL VALIDATION
+  // ==========================================================
 
-  // ----------------------------------------------------------
-  // Email validation
-  // ----------------------------------------------------------
-
-  if (
-    !email ||
-    typeof email !== "string"
-  ) {
-    const error =
-      new Error(
-        "Email is required"
-      );
-
+  if (!email || typeof email !== "string") {
+    const error = new Error("Email is required");
     error.status = 400;
     throw error;
   }
 
+  const cleanEmail = email.trim().toLowerCase();
 
-  const cleanEmail =
-    email
-      .trim()
-      .toLowerCase();
-
-
-  const emailRegex =
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (!emailRegex.test(cleanEmail)) {
-    const error =
-      new Error(
-        "Invalid email address"
-      );
-
+    const error = new Error("Invalid email address");
     error.status = 400;
     throw error;
   }
 
+  // ==========================================================
+  // GET ACTIVE WIDGET
+  // ==========================================================
 
-  // ----------------------------------------------------------
-  // Get active widget
-  // ----------------------------------------------------------
-
-  const widget =
-    db
-      .prepare(`
-        SELECT
-          id,
-          owner_id,
-          discount_percentage
-        FROM widgets
-        WHERE id = ?
-          AND active = 1
-      `)
-      .get(id);
-
+  const widget = db
+    .prepare(`
+      SELECT
+        id,
+        owner_id,
+        discount_percentage
+      FROM widgets
+      WHERE id = ?
+        AND active = 1
+    `)
+    .get(id);
 
   if (!widget) {
-    const error =
-      new Error(
-        "Widget not found"
-      );
-
+    const error = new Error("Widget not found");
     error.status = 404;
     throw error;
   }
 
+  // ==========================================================
+  // EXISTING ACTIVE PROMO
+  // ==========================================================
 
-  // ----------------------------------------------------------
-  // Geo information
-  // ----------------------------------------------------------
+  // Repeated submissions for the same widget/email reuse the
+  // existing active promo instead of creating another one.
+
+  const existingPromo = db
+    .prepare(`
+      SELECT
+        p.id,
+        p.submission_id,
+        p.widget_id,
+        p.code,
+        p.discount_percentage,
+        p.expires_at,
+        p.max_uses,
+        p.used_count
+      FROM promo_codes p
+      INNER JOIN submissions s
+        ON s.id = p.submission_id
+      WHERE p.widget_id = ?
+        AND LOWER(s.email) = ?
+        AND datetime(p.expires_at) > datetime('now')
+        AND p.used_count < p.max_uses
+      ORDER BY p.created_at DESC
+      LIMIT 1
+    `)
+    .get(widget.id, cleanEmail);
+
+  if (existingPromo) {
+    return {
+      spam: false,
+      existingPromo: true,
+      submissionId: Number(existingPromo.submission_id),
+      email: cleanEmail,
+      promoCode: existingPromo.code,
+      discountPercentage:
+        existingPromo.discount_percentage,
+      expiresAt: existingPromo.expires_at,
+      maxUses: Number(existingPromo.max_uses),
+      usedCount: Number(existingPromo.used_count)
+    };
+  }
+
+  // ==========================================================
+  // GEO ENRICHMENT
+  // ==========================================================
 
   let geo = {
     country: null,
     city: null,
     provider: null
   };
-  // ----------------------------------------------------------
-// Prevent duplicate active promo for same email + widget
-// ----------------------------------------------------------
-
-const existingActivePromo = db
-  .prepare(`
-    SELECT
-      p.id,
-      p.code,
-      p.discount_percentage,
-      p.expires_at,
-      p.max_uses,
-      p.used_count
-    FROM promo_codes p
-    INNER JOIN submissions s
-      ON s.id = p.submission_id
-    WHERE s.widget_id = ?
-      AND LOWER(s.email) = ?
-      AND p.used_count < p.max_uses
-      AND datetime(p.expires_at) >= datetime('now')
-    ORDER BY p.id DESC
-    LIMIT 1
-  `)
-  .get(
-    widget.id,
-    cleanEmail
-  );
-
-if (existingActivePromo) {
-  return {
-    spam: false,
-    existingPromo: true,
-    submissionId: null,
-    email: cleanEmail,
-    promoCode: existingActivePromo.code,
-    discountPercentage:
-      existingActivePromo.discount_percentage,
-    expiresAt:
-      existingActivePromo.expires_at,
-    maxUses:
-      Number(existingActivePromo.max_uses),
-    usedCount:
-      Number(existingActivePromo.used_count),
-    remainingUses:
-      Math.max(
-        0,
-        Number(existingActivePromo.max_uses) -
-        Number(existingActivePromo.used_count)
-      )
-  };
-}
 
   try {
-
     if (
       geoService &&
       typeof geoService.getGeoData === "function"
     ) {
-
       const geoResult =
-        await geoService.getGeoData(
-          ip
-        );
+        await geoService.getGeoData(ip);
 
       if (geoResult) {
         geo = {
-          country:
-            geoResult.country || null,
-
-          city:
-            geoResult.city || null,
-
-          provider:
-            geoResult.provider || null
+          country: geoResult.country || null,
+          city: geoResult.city || null,
+          provider: geoResult.provider || null
         };
       }
     }
-
   } catch (error) {
+    // Geo enrichment is non-critical.
+    // The submission must continue if geo providers fail.
 
     console.error(
       "Geo lookup failed:",
@@ -237,13 +174,74 @@ if (existingActivePromo) {
     );
   }
 
+  // ==========================================================
+  // GENERATE UNIQUE PROMO CODE
+  // ==========================================================
 
-  // ----------------------------------------------------------
-  // Insert submission
-  // ----------------------------------------------------------
+  let promoCode;
 
-  const submissionResult =
-    db
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const candidate = generatePromoCode();
+
+    const exists = db
+      .prepare(`
+        SELECT id
+        FROM promo_codes
+        WHERE code = ?
+      `)
+      .get(candidate);
+
+    if (!exists) {
+      promoCode = candidate;
+      break;
+    }
+  }
+
+  if (!promoCode) {
+    const error = new Error(
+      "Unable to generate promo code"
+    );
+
+    error.status = 503;
+    throw error;
+  }
+
+  // ==========================================================
+  // EXPIRATION
+  // ==========================================================
+
+  const expiresAt = new Date(
+    Date.now() + 5 * 24 * 60 * 60 * 1000
+  )
+    .toISOString()
+    .replace("T", " ")
+    .substring(0, 19);
+
+  // ==========================================================
+  // ATOMIC PERSISTENCE
+  // ==========================================================
+
+  // node:sqlite does not provide db.transaction().
+  //
+  // Use explicit SQLite transaction statements instead.
+  //
+  // Submission + promo are one logical operation:
+  //
+  // BEGIN
+  //   INSERT submission
+  //   INSERT promo
+  // COMMIT
+  //
+  // If either operation fails:
+  //
+  // ROLLBACK
+
+  let submissionId;
+
+  try {
+    db.exec("BEGIN");
+
+    const submissionResult = db
       .prepare(`
         INSERT INTO submissions
         (
@@ -267,172 +265,115 @@ if (existingActivePromo) {
         geo.provider
       );
 
-
-  const submissionId =
-    Number(
+    submissionId = Number(
       submissionResult.lastInsertRowid
     );
 
-
-  // ----------------------------------------------------------
-  // Generate promo
-  // ----------------------------------------------------------
-
-  let promoCode = generatePromoCode();
-
-  let promoExists =
     db
       .prepare(`
-        SELECT id
-        FROM promo_codes
-        WHERE code = ?
+        INSERT INTO promo_codes
+        (
+          submission_id,
+          widget_id,
+          code,
+          discount_percentage,
+          expires_at,
+          max_uses
+        )
+        VALUES (?, ?, ?, ?, ?, 2)
       `)
-      .get(promoCode);
+      .run(
+        submissionId,
+        widget.id,
+        promoCode,
+        widget.discount_percentage,
+        expiresAt
+      );
 
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch (rollbackError) {
+      console.error(
+        "Rollback failed:",
+        rollbackError.message
+      );
+    }
 
-  while (promoExists) {
-
-    promoCode =
-      generatePromoCode();
-
-    promoExists =
-      db
-        .prepare(`
-          SELECT id
-          FROM promo_codes
-          WHERE code = ?
-        `)
-        .get(promoCode);
-  }
-
-
-  // ----------------------------------------------------------
-  // Expiration
-  // ----------------------------------------------------------
-
-  const expiresAt =
-    new Date(
-      Date.now() +
-      5 * 24 * 60 * 60 * 1000
-    )
-      .toISOString()
-      .replace("T", " ")
-      .substring(0, 19);
-
-
-  // ----------------------------------------------------------
-  // Insert promo
-  // ----------------------------------------------------------
-
-  db
-    .prepare(`
-      INSERT INTO promo_codes
-      (
-        submission_id,
-        widget_id,
-        code,
-        discount_percentage,
-        expires_at,
-        max_uses
-      )
-      VALUES (?, ?, ?, ?, ?, 2)
-    `)
-    .run(
-      submissionId,
-      widget.id,
-      promoCode,
-      widget.discount_percentage,
-      expiresAt
+    console.error(
+      "Submission persistence failed:",
+      error
     );
 
+    const persistenceError = new Error(
+      "Unable to save submission"
+    );
 
-  // ----------------------------------------------------------
-  // Notification
-  // ----------------------------------------------------------
+    persistenceError.status = 500;
+
+    throw persistenceError;
+  }
+
+  // ==========================================================
+  // NON-CRITICAL NOTIFICATION
+  // ==========================================================
+
+  // Notification failure must never make the already-stored
+  // submission fail.
 
   try {
-
     await notificationService.sendPromoNotification(
       cleanEmail,
       promoCode
     );
-
   } catch (error) {
-
     console.error(
       "Notification failed:",
       error.message
     );
   }
 
+  // ==========================================================
+  // SUCCESS
+  // ==========================================================
 
   return {
-
     spam: false,
-
+    existingPromo: false,
     submissionId,
-
-    email:
-      cleanEmail,
-
+    email: cleanEmail,
     promoCode,
-
     discountPercentage:
       widget.discount_percentage,
-
     expiresAt,
-
-    maxUses: 2
+    maxUses: 2,
+    usedCount: 0
   };
 }
-
 
 // ============================================================
 // GET OWNER SUBMISSIONS
 // ============================================================
 
-async function getOwnerSubmissions(
-  ownerId,
-  filters = {}
-) {
+async function getOwnerSubmissions(ownerId, filters = {}) {
+  let page = Number(filters.page) || 1;
+  let limit = Number(filters.limit) || 10;
 
-  let page =
-    Number(filters.page) || 1;
+  page = Math.max(1, page);
 
-  let limit =
-    Number(filters.limit) || 10;
+  limit = Math.min(
+    100,
+    Math.max(1, limit)
+  );
 
-
-  page =
-    Math.max(
-      1,
-      page
-    );
-
-
-  limit =
-    Math.min(
-      100,
-      Math.max(
-        1,
-        limit
-      )
-    );
-
-
-  const offset =
-    (page - 1) * limit;
-
+  const offset = (page - 1) * limit;
 
   const conditions = [
     "s.owner_id = ?"
   ];
 
-
-  const params = [
-    ownerId
-  ];
-
+  const params = [ownerId];
 
   // ----------------------------------------------------------
   // Widget filter
@@ -442,24 +383,17 @@ async function getOwnerSubmissions(
     filters.widgetId !== undefined &&
     filters.widgetId !== ""
   ) {
-
-    const widgetId =
-      validatePositiveId(
-        filters.widgetId,
-        "widget ID"
-      );
-
+    const widgetId = validatePositiveId(
+      filters.widgetId,
+      "widget ID"
+    );
 
     conditions.push(
       "s.widget_id = ?"
     );
 
-
-    params.push(
-      widgetId
-    );
+    params.push(widgetId);
   }
-
 
   // ----------------------------------------------------------
   // Email search
@@ -469,11 +403,9 @@ async function getOwnerSubmissions(
     filters.email &&
     String(filters.email).trim()
   ) {
-
     conditions.push(
       "LOWER(s.email) LIKE ?"
     );
-
 
     params.push(
       `%${String(filters.email)
@@ -481,7 +413,6 @@ async function getOwnerSubmissions(
         .toLowerCase()}%`
     );
   }
-
 
   // ----------------------------------------------------------
   // Country filter
@@ -491,11 +422,9 @@ async function getOwnerSubmissions(
     filters.country &&
     String(filters.country).trim()
   ) {
-
     conditions.push(
       "LOWER(s.country) = ?"
     );
-
 
     params.push(
       String(filters.country)
@@ -503,7 +432,6 @@ async function getOwnerSubmissions(
         .toLowerCase()
     );
   }
-
 
   // ----------------------------------------------------------
   // City filter
@@ -513,11 +441,9 @@ async function getOwnerSubmissions(
     filters.city &&
     String(filters.city).trim()
   ) {
-
     conditions.push(
       "LOWER(s.city) = ?"
     );
-
 
     params.push(
       String(filters.city)
@@ -526,220 +452,176 @@ async function getOwnerSubmissions(
     );
   }
 
-
   const whereClause =
     conditions.join(" AND ");
-
 
   // ----------------------------------------------------------
   // Total
   // ----------------------------------------------------------
 
-  const totalResult =
-    db
-      .prepare(`
-        SELECT
-          COUNT(*) AS total
-        FROM submissions s
-        WHERE ${whereClause}
-      `)
-      .get(
-        ...params
-      );
+  const totalResult = db
+    .prepare(`
+      SELECT
+        COUNT(*) AS total
+      FROM submissions s
+      WHERE ${whereClause}
+    `)
+    .get(...params);
 
-
-  const total =
-    Number(
-      totalResult.total
-    );
-
+  const total = Number(
+    totalResult.total
+  );
 
   // ----------------------------------------------------------
   // Submission list
   // ----------------------------------------------------------
 
-  const submissions =
-    db
-      .prepare(`
-        SELECT
+  const submissions = db
+    .prepare(`
+      SELECT
+        s.id,
+        s.widget_id,
+        s.owner_id,
+        s.email,
+        s.ip,
+        s.country,
+        s.city,
+        s.geo_provider,
+        s.created_at,
 
-          s.id,
+        w.title AS widget_title,
 
-          s.widget_id,
+        p.id AS promo_id,
+        p.code AS promo_code,
+        p.discount_percentage
+          AS promo_discount_percentage,
+        p.expires_at
+          AS promo_expires_at,
+        p.max_uses
+          AS promo_max_uses,
+        p.used_count
+          AS promo_used_count
 
-          s.owner_id,
+      FROM submissions s
 
-          s.email,
+      INNER JOIN widgets w
+        ON w.id = s.widget_id
 
-          s.ip,
+      LEFT JOIN promo_codes p
+        ON p.submission_id = s.id
 
-          s.country,
+      WHERE ${whereClause}
 
-          s.city,
+      ORDER BY
+        s.id DESC
 
-          s.geo_provider,
-
-          s.created_at,
-
-          w.title AS widget_title,
-
-          p.id AS promo_id,
-
-          p.code AS promo_code,
-
-          p.discount_percentage
-            AS promo_discount_percentage,
-
-          p.expires_at
-            AS promo_expires_at,
-
-          p.max_uses
-            AS promo_max_uses,
-
-          p.used_count
-            AS promo_used_count
-
-        FROM submissions s
-
-        INNER JOIN widgets w
-          ON w.id = s.widget_id
-
-        LEFT JOIN promo_codes p
-          ON p.submission_id = s.id
-
-        WHERE ${whereClause}
-
-        ORDER BY
-          s.id DESC
-
-        LIMIT ?
-        OFFSET ?
-      `)
-      .all(
-        ...params,
-        limit,
-        offset
-      );
-
+      LIMIT ?
+      OFFSET ?
+    `)
+    .all(
+      ...params,
+      limit,
+      offset
+    );
 
   return {
+    submissions: submissions.map(
+      (submission) => {
+        const usedCount = Number(
+          submission.promo_used_count || 0
+        );
 
-    submissions:
-      submissions.map(
-        (submission) => {
+        const maxUses = Number(
+          submission.promo_max_uses || 0
+        );
 
-          const usedCount =
-            Number(
-              submission.promo_used_count || 0
-            );
+        let promoStatus = null;
 
-          const maxUses =
-            Number(
-              submission.promo_max_uses || 0
-            );
+        if (submission.promo_id) {
+          const expired =
+            submission.promo_expires_at &&
+            new Date(
+              submission.promo_expires_at
+            ).getTime() < Date.now();
 
-
-          let promoStatus =
-            null;
-
-
-          if (
-            submission.promo_id
+          if (expired) {
+            promoStatus = "expired";
+          } else if (
+            usedCount >= maxUses
           ) {
-
-            const expired =
-              submission.promo_expires_at &&
-              new Date(
-                submission.promo_expires_at
-              ).getTime() < Date.now();
-
-
-            if (expired) {
-              promoStatus = "expired";
-            } else if (
-              usedCount >= maxUses
-            ) {
-              promoStatus = "used";
-            } else {
-              promoStatus = "active";
-            }
+            promoStatus = "used";
+          } else {
+            promoStatus = "active";
           }
-
-
-          return {
-
-            id:
-              submission.id,
-
-            widgetId:
-              submission.widget_id,
-
-            widgetTitle:
-              submission.widget_title,
-
-            email:
-              submission.email,
-
-            ip:
-              submission.ip,
-
-            geo: {
-
-              country:
-                submission.country,
-
-              city:
-                submission.city,
-
-              provider:
-                submission.geo_provider
-            },
-
-            createdAt:
-              submission.created_at,
-
-            promo:
-              submission.promo_id
-                ? {
-                    id:
-                      submission.promo_id,
-
-                    code:
-                      submission.promo_code,
-
-                    discountPercentage:
-                      submission
-                        .promo_discount_percentage,
-
-                    expiresAt:
-                      submission
-                        .promo_expires_at,
-
-                    maxUses,
-
-                    usedCount,
-
-                    remainingUses:
-                      Math.max(
-                        0,
-                        maxUses - usedCount
-                      ),
-
-                    status:
-                      promoStatus
-                  }
-                : null
-          };
         }
-      ),
 
+        return {
+          id: submission.id,
+
+          widgetId:
+            submission.widget_id,
+
+          widgetTitle:
+            submission.widget_title,
+
+          email:
+            submission.email,
+
+          ip:
+            submission.ip,
+
+          geo: {
+            country:
+              submission.country,
+
+            city:
+              submission.city,
+
+            provider:
+              submission.geo_provider
+          },
+
+          createdAt:
+            submission.created_at,
+
+          promo:
+            submission.promo_id
+              ? {
+                  id:
+                    submission.promo_id,
+
+                  code:
+                    submission.promo_code,
+
+                  discountPercentage:
+                    submission
+                      .promo_discount_percentage,
+
+                  expiresAt:
+                    submission
+                      .promo_expires_at,
+
+                  maxUses,
+
+                  usedCount,
+
+                  remainingUses:
+                    Math.max(
+                      0,
+                      maxUses - usedCount
+                    ),
+
+                  status:
+                    promoStatus
+                }
+              : null
+        };
+      }
+    ),
 
     pagination: {
-
       page,
-
       limit,
-
       total,
 
       totalPages:
@@ -756,7 +638,6 @@ async function getOwnerSubmissions(
   };
 }
 
-
 // ============================================================
 // GET SINGLE OWNER SUBMISSION
 // ============================================================
@@ -765,116 +646,81 @@ async function getOwnerSubmission(
   ownerId,
   submissionId
 ) {
+  const id = validatePositiveId(
+    submissionId,
+    "submission ID"
+  );
 
-  const id =
-    validatePositiveId(
-      submissionId,
-      "submission ID"
+  const submission = db
+    .prepare(`
+      SELECT
+        s.id,
+        s.widget_id,
+        s.owner_id,
+        s.email,
+        s.ip,
+        s.country,
+        s.city,
+        s.geo_provider,
+        s.created_at,
+
+        w.title AS widget_title,
+        w.description AS widget_description,
+
+        p.id AS promo_id,
+        p.code AS promo_code,
+        p.discount_percentage
+          AS promo_discount_percentage,
+        p.expires_at
+          AS promo_expires_at,
+        p.max_uses
+          AS promo_max_uses,
+        p.used_count
+          AS promo_used_count
+
+      FROM submissions s
+
+      INNER JOIN widgets w
+        ON w.id = s.widget_id
+
+      LEFT JOIN promo_codes p
+        ON p.submission_id = s.id
+
+      WHERE s.id = ?
+        AND s.owner_id = ?
+    `)
+    .get(
+      id,
+      ownerId
     );
 
-
-  const submission =
-    db
-      .prepare(`
-        SELECT
-
-          s.id,
-
-          s.widget_id,
-
-          s.owner_id,
-
-          s.email,
-
-          s.ip,
-
-          s.country,
-
-          s.city,
-
-          s.geo_provider,
-
-          s.created_at,
-
-          w.title AS widget_title,
-
-          w.description AS widget_description,
-
-          p.id AS promo_id,
-
-          p.code AS promo_code,
-
-          p.discount_percentage
-            AS promo_discount_percentage,
-
-          p.expires_at
-            AS promo_expires_at,
-
-          p.max_uses
-            AS promo_max_uses,
-
-          p.used_count
-            AS promo_used_count
-
-        FROM submissions s
-
-        INNER JOIN widgets w
-          ON w.id = s.widget_id
-
-        LEFT JOIN promo_codes p
-          ON p.submission_id = s.id
-
-        WHERE s.id = ?
-          AND s.owner_id = ?
-      `)
-      .get(
-        id,
-        ownerId
-      );
-
-
   if (!submission) {
-
-    const error =
-      new Error(
-        "Submission not found"
-      );
+    const error = new Error(
+      "Submission not found"
+    );
 
     error.status = 404;
-
     throw error;
   }
 
+  const usedCount = Number(
+    submission.promo_used_count || 0
+  );
 
-  const usedCount =
-    Number(
-      submission.promo_used_count || 0
-    );
-
-
-  const maxUses =
-    Number(
-      submission.promo_max_uses || 0
-    );
-
+  const maxUses = Number(
+    submission.promo_max_uses || 0
+  );
 
   let promo = null;
 
-
-  if (
-    submission.promo_id
-  ) {
-
+  if (submission.promo_id) {
     const expired =
       submission.promo_expires_at &&
       new Date(
         submission.promo_expires_at
       ).getTime() < Date.now();
 
-
-    let status =
-      "active";
-
+    let status = "active";
 
     if (expired) {
       status = "expired";
@@ -884,9 +730,7 @@ async function getOwnerSubmission(
       status = "used";
     }
 
-
     promo = {
-
       id:
         submission.promo_id,
 
@@ -915,14 +759,11 @@ async function getOwnerSubmission(
     };
   }
 
-
   return {
-
     id:
       submission.id,
 
     widget: {
-
       id:
         submission.widget_id,
 
@@ -940,7 +781,6 @@ async function getOwnerSubmission(
       submission.ip,
 
     geo: {
-
       country:
         submission.country,
 
@@ -958,7 +798,6 @@ async function getOwnerSubmission(
   };
 }
 
-
 // ============================================================
 // GET OWNER SUBMISSION SUMMARY
 // ============================================================
@@ -966,97 +805,77 @@ async function getOwnerSubmission(
 async function getOwnerSubmissionSummary(
   ownerId
 ) {
+  const result = db
+    .prepare(`
+      SELECT
+        COUNT(*) AS total_submissions,
 
-  const result =
-    db
-      .prepare(`
-        SELECT
+        COUNT(
+          DISTINCT email
+        ) AS unique_customers,
 
-          COUNT(*) AS total_submissions,
+        COUNT(
+          DISTINCT country
+        ) AS countries,
 
-          COUNT(
-            DISTINCT email
-          ) AS unique_customers,
+        COUNT(
+          DISTINCT city
+        ) AS cities
 
-          COUNT(
-            DISTINCT country
-          ) AS countries,
+      FROM submissions
 
-          COUNT(
-            DISTINCT city
-          ) AS cities
+      WHERE owner_id = ?
+    `)
+    .get(ownerId);
 
-        FROM submissions
+  const widgetBreakdown = db
+    .prepare(`
+      SELECT
+        s.widget_id,
+        w.title,
 
-        WHERE owner_id = ?
-      `)
-      .get(
-        ownerId
-      );
+        COUNT(*) AS submissions,
 
+        COUNT(
+          DISTINCT s.email
+        ) AS unique_customers
 
-  const widgetBreakdown =
-    db
-      .prepare(`
-        SELECT
+      FROM submissions s
 
-          s.widget_id,
+      INNER JOIN widgets w
+        ON w.id = s.widget_id
 
-          w.title,
+      WHERE s.owner_id = ?
 
-          COUNT(*) AS submissions,
+      GROUP BY
+        s.widget_id
 
-          COUNT(
-            DISTINCT s.email
-          ) AS unique_customers
+      ORDER BY
+        submissions DESC
+    `)
+    .all(ownerId);
 
-        FROM submissions s
+  const geographicBreakdown = db
+    .prepare(`
+      SELECT
+        country,
+        city,
+        COUNT(*) AS submissions
 
-        INNER JOIN widgets w
-          ON w.id = s.widget_id
+      FROM submissions
 
-        WHERE s.owner_id = ?
+      WHERE owner_id = ?
 
-        GROUP BY
-          s.widget_id
+      GROUP BY
+        country,
+        city
 
-        ORDER BY
-          submissions DESC
-      `)
-      .all(
-        ownerId
-      );
-
-
-  const geographicBreakdown =
-    db
-      .prepare(`
-        SELECT
-
-          country,
-
-          city,
-
-          COUNT(*) AS submissions
-
-        FROM submissions
-
-        WHERE owner_id = ?
-
-        GROUP BY
-          country,
-          city
-
-        ORDER BY
-          submissions DESC
-      `)
-      .all(
-        ownerId
-      );
-
+      ORDER BY
+        submissions DESC
+    `)
+    .all(ownerId);
 
   return {
-
     totalSubmissions:
       Number(
         result.total_submissions
@@ -1116,18 +935,13 @@ async function getOwnerSubmissionSummary(
   };
 }
 
-
 // ============================================================
 // EXPORTS
 // ============================================================
 
 module.exports = {
-
   createSubmission,
-
   getOwnerSubmissions,
-
   getOwnerSubmission,
-
   getOwnerSubmissionSummary
 };

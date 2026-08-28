@@ -15,15 +15,20 @@ async function createSubmission(req, res) {
         req.ip
       );
 
+    // --------------------------------------------------------
     // Silently accept spam
+    // --------------------------------------------------------
+
     if (result.spam) {
       return res.status(200).json({
-        message:
-          "Submission received successfully"
+        message: "Submission received successfully"
       });
     }
 
+    // --------------------------------------------------------
     // Existing active promo
+    // --------------------------------------------------------
+
     if (result.existingPromo) {
       return res.status(200).json({
         message:
@@ -32,20 +37,27 @@ async function createSubmission(req, res) {
       });
     }
 
+    // --------------------------------------------------------
+    // New submission
+    // --------------------------------------------------------
+
     return res.status(201).json({
-      message:
-        "Submission received successfully",
+      message: "Submission received successfully",
       promo: result
     });
 
   } catch (error) {
-
-    console.error(error);
+    console.error("Submission error:", error);
 
     return res.status(
-      error.status || 500
+      Number.isInteger(error.status)
+        ? error.status
+        : 500
     ).json({
-      message: error.message
+      message:
+        error.status
+          ? error.message
+          : "Internal server error"
     });
   }
 }
