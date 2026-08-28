@@ -18,6 +18,12 @@ router.get(
   widgetController.getPublicWidget
 );
 
+router.get(
+  "/:id/embed",
+  authenticate,
+  widgetController.getEmbedSnippet
+);
+
 
 // ==========================================
 // OWNER WIDGET ROUTES

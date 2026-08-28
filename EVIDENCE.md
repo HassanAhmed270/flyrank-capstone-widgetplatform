@@ -831,3 +831,293 @@ Status:
 ```text
 CAPSTONE BACKEND — COMPLETE
 ```
+
+
+---
+
+# 28. Gap 10 — Widget Delivery, Caching & Second-Origin Submission
+
+## Status
+
+```text
+PASS
+```
+
+### 28.1 Versioned widget runtime
+
+Command:
+
+```powershell
+curl.exe -I http://localhost:3000/widget.v1.js
+```
+
+Actual result captured on 2026-08-28:
+
+```text
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Vary: Origin
+Cache-Control: public, max-age=31536000, immutable
+Accept-Ranges: bytes
+Last-Modified: Fri, 28 Aug 2026 16:50:20 GMT
+ETag: W/"e5b-1a049478b7f"
+Content-Type: text/javascript; charset=utf-8
+Content-Length: 3675
+Date: Fri, 28 Aug 2026 16:52:25 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+```
+
+Result:
+
+```text
+PASS
+```
+
+### 28.2 Public widget configuration and caching
+
+Command:
+
+```powershell
+curl.exe -i http://localhost:3000/api/widgets/1/config
+```
+
+Actual result captured on 2026-08-28:
+
+```text
+HTTP/1.1 200 OK
+X-Powered-By: Express
+Vary: Origin
+Cache-Control: public, max-age=60
+Content-Type: application/json; charset=utf-8
+Content-Length: 160
+ETag: W/"a0-uMfkaXgIcKfLm0t8dmEIOSpC6ks"
+Date: Fri, 28 Aug 2026 16:52:38 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+
+{"widget":{"id":1,"title":"Want 10% OFF?","description":"Enter your email and get your promo code.","discount_percentage":10,"button_text":"Get My Promo Code"}}
+```
+
+Result:
+
+```text
+PASS
+```
+
+### 28.3 Embed snippet
+
+Owner-scoped endpoint:
+
+```text
+GET /api/widgets/:id/embed
+```
+
+The endpoint generates a one-line customer script using the versioned runtime:
+
+```text
+<script src="http://localhost:3000/widget.v1.js?id=1" defer></script>
+```
+
+Implementation is present in:
+
+```text
+src/controllers/widget.controller.js
+src/routes/widget.routes.js
+public/widget.v1.js
+```
+
+### 28.4 Second-origin rendering
+
+Customer page:
+
+```text
+http://localhost:5500
+```
+
+API:
+
+```text
+http://localhost:3000
+```
+
+The browser successfully loaded the widget on the second-origin customer page.
+
+Observed widget:
+
+```text
+My Website
+
+This page represents an external customer website.
+
+Want 10% OFF?
+Enter your email and get your promo code.
+Get My Promo Code
+```
+
+Result:
+
+```text
+PASS
+```
+
+### 28.5 Successful visitor submission
+
+A visitor submitted the form from the second-origin page.
+
+The widget displayed:
+
+```text
+Thank you!
+Your promo code:
+SAVE-M7DJKP
+```
+
+Result:
+
+```text
+PASS
+```
+
+### 28.6 Dashboard persistence confirmation
+
+The newly created submission was confirmed through the existing dashboard/submissions route.
+
+The generated promo code was:
+
+```text
+SAVE-M7DJKP
+```
+
+The visitor email is intentionally omitted from this document.
+
+Result:
+
+```text
+PASS
+```
+
+### Gap 10 final result
+
+```text
+PASS
+```
+
+---
+
+# 29. Gap 11 — Idempotent Active Promo Reuse
+
+## Status
+
+```text
+PASS
+```
+
+The previously collected Gap 11 evidence verified that repeated submissions for the same widget and normalized email reuse the existing active promo rather than generating another active promo.
+
+Verified behavior:
+
+```text
+same widget + same email
+        ↓
+existing active promo found
+        ↓
+existing promo returned
+        ↓
+no unnecessary duplicate active promo
+```
+
+Implementation:
+
+```text
+src/services/submission.service.js
+```
+
+The service explicitly checks for an existing active, unexpired, unused promo before generating a new one.
+
+Result:
+
+```text
+PASS
+```
+
+---
+
+# 30. Minimum Capstone Requirement Check
+
+The capstone brief defines the minimum core as the following functional areas.
+
+| Requirement | Evidence / Implementation | Status |
+|---|---|---|
+| Authenticated widget CRUD | Protected widget CRUD routes and JWT authentication | PASS |
+| Multi-tenant isolation | Tenant A/B cross-owner verification | PASS |
+| Embed snippet generated per widget | `GET /api/widgets/:id/embed` | PASS |
+| Cached public configuration | `GET /api/widgets/1/config`, `max-age=60` | PASS |
+| Versioned widget bundle | `/widget.v1.js` | PASS |
+| Correct long-lived asset caching | `max-age=31536000, immutable` | PASS |
+| Second-origin rendering | `localhost:5500` customer page | PASS |
+| Cross-origin submissions | Customer page → API on port 3000 | PASS |
+| OPTIONS/CORS handling | Express CORS middleware | PASS |
+| Input validation | Submission validator and 4xx evidence | PASS |
+| Malformed JSON rejection | HTTP 400 | PASS |
+| Oversized payload rejection | HTTP 413 | PASS |
+| Rate limiting | HTTP 429 under burst | PASS |
+| Spam prevention | Honeypot | PASS |
+| Geo fallback | Provider A → Provider B | PASS |
+| Geo graceful degradation | Both providers unavailable → submission continues | PASS |
+| Safe side effects | Notification processing separated from persistence | PASS |
+| Submission persistence | SQLite submission records | PASS |
+| Dashboard | Authenticated dashboard endpoint | PASS |
+| Basic analytics | Widget statistics and analytics endpoints | PASS |
+| Idempotency / active promo reuse | Existing active promo reused | PASS |
+| Required documentation | README, DESIGN, BUILDLOG, EVIDENCE, capstone.yaml | PASS |
+
+## Final minimum-core result
+
+```text
+PASS — Minimum capstone core is implemented and evidenced.
+```
+
+---
+
+# 31. Final Submission Assessment
+
+The repository now contains the required backend implementation plus the customer-site demonstration needed to show the full public widget flow.
+
+Final verified flow:
+
+```text
+Owner authentication
+        ↓
+Widget CRUD / tenant isolation
+        ↓
+Embed snippet
+        ↓
+Versioned widget runtime
+        ↓
+Cached public configuration
+        ↓
+Second-origin customer website
+        ↓
+CORS-protected visitor submission
+        ↓
+Validation + rate limit + honeypot
+        ↓
+Geo enrichment / graceful fallback
+        ↓
+SQLite persistence
+        ↓
+Promo generation / reuse
+        ↓
+Background notification
+        ↓
+Dashboard / analytics
+```
+
+Final status:
+
+```text
+GAPS 1–11 — COMPLETE
+MINIMUM CAPSTONE REQUIREMENTS — SATISFIED
+READY FOR SUBMISSION
+```

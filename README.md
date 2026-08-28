@@ -228,6 +228,26 @@ DELETE /api/widgets/:id
 
 Authentication required.
 
+### Embed snippet
+
+Authenticated owners can obtain a ready-to-paste one-line script for a widget:
+
+```text
+GET /api/widgets/:id/embed
+Authorization: Bearer <JWT>
+```
+
+Example response:
+
+```json
+{
+  "widgetId": 1,
+  "snippet": "<script src=\"http://localhost:3000/widget.v1.js?id=1\" defer></script>"
+}
+```
+
+The generated snippet loads the versioned public runtime and identifies the widget by query parameter.
+
 ### Public widget configuration
 
 ```text
@@ -494,6 +514,28 @@ The project follows these practices:
 
 ---
 
+## Second-origin widget test
+
+Serve `gap10-customer/index.html` from a second local origin:
+
+```bash
+python -m http.server 5500 --directory gap10-customer
+```
+
+Open:
+
+```text
+http://localhost:5500
+```
+
+The page loads:
+
+```text
+http://localhost:3000/widget.v1.js?id=1
+```
+
+The widget fetches its public configuration and posts visitor submissions to the API.
+
 ## Verification
 
 The repository was verified through deterministic HTTP and database checks.
@@ -549,9 +591,7 @@ The remaining work after implementation is submission packaging and presentation
 
 This is a backend-focused capstone/MVP.
 
-The current repository does not contain a production deployment configuration or a full browser-facing widget frontend.
-
-The public API supports widget configuration and submission, while the documented verification focuses on backend behavior.
+The repository includes the versioned browser widget runtime at `public/widget.v1.js` and a plain second-origin customer test page at `gap10-customer/index.html`. Production deployment is intentionally out of scope.
 
 The project also uses a development SQLite database rather than a production hosted database.
 

@@ -114,6 +114,36 @@ async function getPublicWidget(req, res) {
 
 
 // ==========================================
+// GET EMBED SNIPPET
+// ==========================================
+
+async function getEmbedSnippet(req, res) {
+  try {
+    const widget = await widgetService.getWidget(
+      req.user.userId,
+      Number(req.params.id)
+    );
+
+    const baseUrl = (
+      process.env.PUBLIC_BASE_URL ||
+      `${req.protocol}://${req.get("host")}`
+    ).replace(/\/$/, "");
+
+    return res.status(200).json({
+      widgetId: widget.id,
+      snippet: `<script src="${baseUrl}/widget.v1.js?id=${widget.id}" defer></script>`
+    });
+  } catch (error) {
+    console.error(error);
+
+    return res.status(error.status || 500).json({
+      message: error.message
+    });
+  }
+}
+
+
+// ==========================================
 // UPDATE WIDGET
 // ==========================================
 
@@ -271,6 +301,7 @@ module.exports = {
   getWidgets,
   getWidget,
   getPublicWidget,
+  getEmbedSnippet,
   updateWidget,
   deleteWidget,
   getWidgetStats,

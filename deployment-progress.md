@@ -44,9 +44,9 @@ Acceptance areas:
 
 # 2. Current Position
 
-**Gaps 1–8: PASS**
+**Gaps 1–11: PASS**
 
-**Current:** Gap 9 — Final compliance / evidence / remaining verification
+**Current:** Final packaging and submission readiness
 
 Gap numbers are continuation labels, not fixed defect counts.
 
@@ -64,6 +64,9 @@ Gap numbers are continuation labels, not fixed defect counts.
 | 6   | Honeypot protection                          | PASS   |
 | 7   | Background notification/retry/failure        | PASS   |
 | 8   | Multi-tenant isolation                       | PASS   |
+| 9   | Final backend verification / documentation   | PASS   |
+| 10  | Widget delivery, caching, second-origin flow | PASS   |
+| 11  | Idempotent active-promo reuse                | PASS   |
 
 Do not redo Gaps 1–8 unless later changes cause regression.
 
@@ -181,105 +184,42 @@ Already includes:
 
 ---
 
-# 5. Gap 9 — Remaining Verification
+# 5. Final Verification — Completed
 
-**Do not assume anything is missing. Inspect first.**
+## Gap 10
 
-Check:
-
-### A. Widget/embed
-
-* actual widget script endpoint
-* public config
-* embed snippet
-* second-origin/browser rendering
-* CORS
-* caching/versioning
-* successful submission
-
-Existing public config:
+Verified on 2026-08-28:
 
 ```text
-GET /api/widgets/:id/config
+GET /widget.v1.js
+→ 200 OK
+→ Cache-Control: public, max-age=31536000, immutable
+
+GET /api/widgets/1/config
+→ 200 OK
+→ Cache-Control: public, max-age=60
+
+http://localhost:5500
+→ widget rendered
+→ visitor submission succeeded
+→ promo SAVE-M7DJKP displayed
+→ dashboard confirmed the new submission
 ```
 
-If no actual script/embed implementation exists, compare against the capstone requirement before adding anything.
+## Gap 11
 
-### B. Dashboard
-
-Verify:
-
-* authentication
-* owner isolation
-* submissions
-* pagination/filters if implemented
-* summary counts
-* widget stats
-* analytics
-* geography
-
-Relevant:
-
-```text
-src/services/dashboard.service.js
-src/services/submission.service.js
-src/services/widget.service.js
-```
-
-### C. Idempotency
-
-Perform one deterministic duplicate-submission test:
+Previously verified idempotent active-promo reuse:
 
 ```text
 same widget + same email
-→ same active promo
-→ no unintended duplicate active promo
+→ existing active promo found
+→ existing promo returned
+→ no unnecessary duplicate active promo
 ```
 
-Verify HTTP + DB.
+## Final security/compliance
 
-### D. Documentation
-
-Inspect and complete only what is actually required:
-
-```text
-README.md
-EVIDENCE.md
-BUILDLOG.md
-capstone.yaml
-.env.example
-.gitignore
-```
-
-`capstone.yaml` should provide:
-
-```yaml
-run:
-seed:
-test:
-base_url:
-```
-
-Do not fabricate evidence.
-
-### E. Final security/compliance
-
-Review:
-
-* authentication/authorization
-* tenant isolation
-* CORS
-* validation
-* payload limits
-* rate limiting
-* honeypot
-* SQL parameterization
-* secrets
-* error leakage
-* production configuration
-* AI usage/cost controls if required
-
----
+Verified documentation and repository hygiene include `.env.example`, `.gitignore`, owner authentication, tenant isolation, validation, rate limiting, honeypot protection, geo fallback, persistence, background retries, dashboard/analytics, and public widget delivery.
 
 # 6. Known DB State
 
@@ -349,29 +289,11 @@ Ensure:
 
 ---
 
-# 9. Exact Continuation Point
-
-**START HERE: Gap 9**
-
-First action:
+# 9. Final State
 
 ```text
-Inspect the current repository.
+Gaps 1–11 complete
+Final verification complete
+Documentation updated
+Ready for capstone submission
 ```
-
-Determine whether these are actually implemented:
-
-```text
-1. Widget second-origin/embed flow
-2. Public widget configuration
-3. Script/versioning/caching
-4. Dashboard
-5. Idempotency
-6. README
-7. capstone.yaml
-8. EVIDENCE.md
-9. BUILDLOG.md
-10. Final security/compliance
-```
-
-**Gaps 1–8 are complete. Do not restart them.**

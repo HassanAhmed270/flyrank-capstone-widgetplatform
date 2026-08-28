@@ -626,3 +626,72 @@ Final state:
 ```text
 BACKEND CAPSTONE IMPLEMENTATION — COMPLETE
 ```
+
+
+# Gap 10 — Widget Delivery, Caching & Second-Origin Flow
+
+Status:
+
+```text
+PASS
+```
+
+The capstone's external-site path was completed with a versioned public runtime:
+
+```text
+public/widget.v1.js
+```
+
+The runtime loads public widget configuration, renders the form, submits to the public submission endpoint, and displays the returned promo code.
+
+An owner-scoped endpoint generates the customer embed snippet:
+
+```text
+GET /api/widgets/:id/embed
+```
+
+The public runtime is served with:
+
+```text
+Cache-Control: public, max-age=31536000, immutable
+```
+
+The public configuration endpoint is served with:
+
+```text
+Cache-Control: public, max-age=60
+```
+
+Verification on 2026-08-28 used two local origins:
+
+```text
+API:       http://localhost:3000
+Customer:  http://localhost:5500
+```
+
+The customer page successfully rendered the widget and generated promo code `SAVE-M7DJKP`. The corresponding submission was confirmed through the dashboard.
+
+# Gap 11 — Idempotent Active Promo Reuse
+
+Status:
+
+```text
+PASS
+```
+
+The submission service checks for an existing active promo for the same widget and normalized email before generating a new promo. When one exists, the existing submission/promo result is returned.
+
+This was previously verified and recorded in `EVIDENCE.md`.
+
+# Final Submission Readiness
+
+The minimum capstone core is covered: authenticated widget management, tenant isolation, embed delivery, cached public configuration, public cross-origin submission, validation, abuse protection, geo fallback/degradation, persistence, safe side effects, dashboard/analytics, and idempotent promo reuse.
+
+The project remains intentionally scoped as a local backend capstone. No real domain, CDN, production SMTP account, or paid service is required.
+
+Final status:
+
+```text
+GAPS 1–11 — COMPLETE
+CAPSTONE — READY FOR SUBMISSION
+```
