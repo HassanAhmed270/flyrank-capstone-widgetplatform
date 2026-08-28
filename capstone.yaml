@@ -1,0 +1,66 @@
+name: flyrank-capstone-widgetplatform
+version: "1.0.0"
+
+project:
+title: "Embeddable Promo Widget & Lead-Capture Platform"
+type: "Backend API"
+repository: "HassanAhmed270/flyrank-capstone-widgetplatform"
+
+runtime:
+language: "JavaScript"
+platform: "Node.js 22"
+framework: "Express"
+database: "SQLite"
+
+run:
+install: "npm install"
+start: "npm start"
+
+seed:
+command: null
+notes: "The current repository uses the existing SQLite development database and does not define a separate seed script."
+
+test:
+command: null
+method: "Deterministic HTTP and SQLite verification"
+notes: "The current package does not contain an automated test suite. Verification is performed against the running API using PowerShell HTTP requests, server logs, and SQLite inspection."
+
+base_url: "http://localhost:3000"
+
+endpoints:
+health: "GET /health"
+register: "POST /auth/register"
+login: "POST /auth/login"
+public_widget_config: "GET /api/widgets/:id/config"
+public_submission: "POST /api/submissions/:widgetId"
+owner_widgets: "GET /api/widgets/owner"
+widget_stats: "GET /api/widgets/:widgetId/stats"
+widget_analytics: "GET /api/widgets/:widgetId/analytics"
+dashboard: "GET /api/dashboard"
+
+verification:
+cors: "PASS"
+validation: "PASS"
+malformed_json_400: "PASS"
+payload_limit_413: "PASS"
+rate_limit_429: "PASS"
+honeypot: "PASS"
+geo_provider_fallback: "PASS"
+geo_graceful_degradation: "PASS"
+persistence: "PASS"
+promo_generation: "PASS"
+idempotent_active_promo_reuse: "PASS"
+tenant_isolation: "PASS"
+background_jobs: "PASS"
+background_retries: "PASS"
+permanent_job_failure: "PASS"
+dashboard: "PASS"
+widget_statistics: "PASS"
+widget_analytics: "PASS"
+
+documentation:
+readme: "README.md"
+evidence: "EVIDENCE.md"
+buildlog: "BUILDLOG.md"
+
+status: "complete"
