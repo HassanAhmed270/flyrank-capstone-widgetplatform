@@ -6,13 +6,8 @@ const submissionService =
 // CREATE PUBLIC SUBMISSION
 // ============================================================
 
-async function createSubmission(
-  req,
-  res
-) {
-
+async function createSubmission(req, res) {
   try {
-
     const result =
       await submissionService.createSubmission(
         req.params.widgetId,
@@ -20,27 +15,27 @@ async function createSubmission(
         req.ip
       );
 
-
-    // --------------------------------------------------------
-    // Spam
-    // --------------------------------------------------------
-
+    // Silently accept spam
     if (result.spam) {
-
       return res.status(200).json({
         message:
           "Submission received successfully"
       });
     }
 
+    // Existing active promo
+    if (result.existingPromo) {
+      return res.status(200).json({
+        message:
+          "An active promo code already exists for this email",
+        promo: result
+      });
+    }
 
     return res.status(201).json({
-
       message:
         "Submission received successfully",
-
-      promo:
-        result
+      promo: result
     });
 
   } catch (error) {
@@ -50,9 +45,7 @@ async function createSubmission(
     return res.status(
       error.status || 500
     ).json({
-
-      message:
-        error.message
+      message: error.message
     });
   }
 }

@@ -151,7 +151,57 @@ async function createSubmission(
     city: null,
     provider: null
   };
+  // ----------------------------------------------------------
+// Prevent duplicate active promo for same email + widget
+// ----------------------------------------------------------
 
+const existingActivePromo = db
+  .prepare(`
+    SELECT
+      p.id,
+      p.code,
+      p.discount_percentage,
+      p.expires_at,
+      p.max_uses,
+      p.used_count
+    FROM promo_codes p
+    INNER JOIN submissions s
+      ON s.id = p.submission_id
+    WHERE s.widget_id = ?
+      AND LOWER(s.email) = ?
+      AND p.used_count < p.max_uses
+      AND datetime(p.expires_at) >= datetime('now')
+    ORDER BY p.id DESC
+    LIMIT 1
+  `)
+  .get(
+    widget.id,
+    cleanEmail
+  );
+
+if (existingActivePromo) {
+  return {
+    spam: false,
+    existingPromo: true,
+    submissionId: null,
+    email: cleanEmail,
+    promoCode: existingActivePromo.code,
+    discountPercentage:
+      existingActivePromo.discount_percentage,
+    expiresAt:
+      existingActivePromo.expires_at,
+    maxUses:
+      Number(existingActivePromo.max_uses),
+    usedCount:
+      Number(existingActivePromo.used_count),
+    remainingUses:
+      Math.max(
+        0,
+        Number(existingActivePromo.max_uses) -
+        Number(existingActivePromo.used_count)
+      )
+  };
+}
 
   try {
 
