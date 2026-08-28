@@ -1,14 +1,16 @@
+const db = require("../database");
+
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 1000;
-
-const queue = [];
+const WORKER_POLL_INTERVAL_MS = 500;
 
 let processing = false;
-let jobCounter = 0;
+let workerStarted = false;
+let workerTimer = null;
 
-// ------------------------------------------------------------
-// Helpers
-// ------------------------------------------------------------
+// ============================================================
+// CONFIGURATION
+// ============================================================
 
 function getMaxAttempts() {
   const value = Number(
@@ -48,11 +50,54 @@ function sleep(ms) {
   });
 }
 
-// ------------------------------------------------------------
-// Failure alert
-// ------------------------------------------------------------
+function nowSqliteDate() {
+  return new Date()
+    .toISOString()
+    .replace("T", " ")
+    .substring(0, 19);
+}
 
-function alertJobFailure(job, error) {
+function futureSqliteDate(ms) {
+  return new Date(
+    Date.now() + ms
+  )
+    .toISOString()
+    .replace("T", " ")
+    .substring(0, 19);
+}
+
+// ============================================================
+// JOB HANDLERS
+// ============================================================
+
+async function executeJobHandler(
+  type,
+  payload
+) {
+  if (type === "promo-notification") {
+    const notificationService =
+      require("./notification.service");
+
+    return notificationService
+      .sendPromoNotification(
+        payload.email,
+        payload.promoCode
+      );
+  }
+
+  throw new Error(
+    `Unknown background job type: ${type}`
+  );
+}
+
+// ============================================================
+// FAILURE ALERT
+// ============================================================
+
+function alertJobFailure(
+  job,
+  error
+) {
   console.error(
     "\n============================================================"
   );
@@ -90,66 +135,228 @@ function alertJobFailure(job, error) {
   );
 }
 
-// ------------------------------------------------------------
-// Process one job
-// ------------------------------------------------------------
+// ============================================================
+// CLAIM NEXT JOB
+// ============================================================
+
+function claimNextJob() {
+  const job =
+    db
+      .prepare(`
+        SELECT
+          id,
+          type,
+          payload,
+          status,
+          attempts,
+          max_attempts,
+          next_attempt_at,
+          created_at
+        FROM background_jobs
+        WHERE
+          status IN ('queued', 'retrying')
+          AND datetime(next_attempt_at) <= datetime('now')
+        ORDER BY id ASC
+        LIMIT 1
+      `)
+      .get();
+
+  if (!job) {
+    return null;
+  }
+
+  const updated =
+    db
+      .prepare(`
+        UPDATE background_jobs
+        SET
+          status = 'processing',
+          updated_at = ?
+        WHERE
+          id = ?
+          AND status IN ('queued', 'retrying')
+      `)
+      .run(
+        nowSqliteDate(),
+        job.id
+      );
+
+  if (
+    Number(updated.changes) !== 1
+  ) {
+    return null;
+  }
+
+  return job;
+}
+
+// ============================================================
+// PROCESS ONE JOB
+// ============================================================
 
 async function processJob(job) {
   const maxAttempts =
+    Number(job.max_attempts) ||
     getMaxAttempts();
 
   const retryDelay =
     getRetryDelay();
 
-  while (
-    job.attempts < maxAttempts
-  ) {
-    job.attempts += 1;
+  let payload;
 
-    console.log(
-      `[JOB ${job.id}] ${job.type} attempt ${job.attempts}/${maxAttempts}`
-    );
+  try {
+    payload =
+      JSON.parse(job.payload);
+  } catch (error) {
+    const message =
+      "Invalid persisted job payload";
 
-    try {
-      await job.handler(
-        job.payload
+    db
+      .prepare(`
+        UPDATE background_jobs
+        SET
+          status = 'failed',
+          last_error = ?,
+          updated_at = ?,
+          completed_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        message,
+        nowSqliteDate(),
+        nowSqliteDate(),
+        job.id
       );
 
-      console.log(
-        `[JOB ${job.id}] ${job.type} completed successfully`
+    alertJobFailure(
+      {
+        ...job,
+        attempts:
+          Number(job.attempts)
+      },
+      new Error(message)
+    );
+
+    return;
+  }
+
+  let attempts =
+    Number(job.attempts);
+
+  attempts += 1;
+
+  db
+    .prepare(`
+      UPDATE background_jobs
+      SET
+        attempts = ?,
+        updated_at = ?
+      WHERE id = ?
+    `)
+    .run(
+      attempts,
+      nowSqliteDate(),
+      job.id
+    );
+
+  console.log(
+    `[JOB ${job.id}] ${job.type} attempt ${attempts}/${maxAttempts}`
+  );
+
+  try {
+    await executeJobHandler(
+      job.type,
+      payload
+    );
+
+    db
+      .prepare(`
+        UPDATE background_jobs
+        SET
+          status = 'completed',
+          last_error = NULL,
+          updated_at = ?,
+          completed_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        nowSqliteDate(),
+        nowSqliteDate(),
+        job.id
+      );
+
+    console.log(
+      `[JOB ${job.id}] ${job.type} completed successfully`
+    );
+
+  } catch (error) {
+    console.error(
+      `[JOB ${job.id}] ${job.type} failed: ${error.message}`
+    );
+
+    if (
+      attempts >= maxAttempts
+    ) {
+      db
+        .prepare(`
+          UPDATE background_jobs
+          SET
+            status = 'failed',
+            last_error = ?,
+            updated_at = ?,
+            completed_at = ?
+          WHERE id = ?
+        `)
+        .run(
+          error.message,
+          nowSqliteDate(),
+          nowSqliteDate(),
+          job.id
+        );
+
+      alertJobFailure(
+        {
+          ...job,
+          attempts
+        },
+        error
       );
 
       return;
-    } catch (error) {
-      console.error(
-        `[JOB ${job.id}] ${job.type} failed: ${error.message}`
-      );
-
-      if (
-        job.attempts >= maxAttempts
-      ) {
-        alertJobFailure(
-          job,
-          error
-        );
-
-        return;
-      }
-
-      console.log(
-        `[JOB ${job.id}] retrying in ${retryDelay}ms`
-      );
-
-      await sleep(
-        retryDelay
-      );
     }
+
+    db
+      .prepare(`
+        UPDATE background_jobs
+        SET
+          status = 'retrying',
+          last_error = ?,
+          next_attempt_at = ?,
+          updated_at = ?
+        WHERE id = ?
+      `)
+      .run(
+        error.message,
+        futureSqliteDate(
+          retryDelay
+        ),
+        nowSqliteDate(),
+        job.id
+      );
+
+    console.log(
+      `[JOB ${job.id}] retrying in ${retryDelay}ms`
+    );
+
+    await sleep(
+      retryDelay
+    );
   }
 }
 
-// ------------------------------------------------------------
-// Worker loop
-// ------------------------------------------------------------
+// ============================================================
+// WORKER
+// ============================================================
 
 async function processQueue() {
   if (processing) {
@@ -159,11 +366,13 @@ async function processQueue() {
   processing = true;
 
   try {
-    while (
-      queue.length > 0
-    ) {
+    while (true) {
       const job =
-        queue.shift();
+        claimNextJob();
+
+      if (!job) {
+        break;
+      }
 
       await processJob(
         job
@@ -171,83 +380,334 @@ async function processQueue() {
     }
   } finally {
     processing = false;
-
-    // Handle a job added while the worker was finishing.
-    if (
-      queue.length > 0
-    ) {
-      setImmediate(
-        processQueue
-      );
-    }
   }
 }
 
-// ------------------------------------------------------------
-// Enqueue
-// ------------------------------------------------------------
+function scheduleWorker() {
+  if (!workerStarted) {
+    return;
+  }
+
+  workerTimer =
+    setTimeout(
+      async () => {
+        try {
+          await processQueue();
+        } catch (error) {
+          console.error(
+            "Background worker error:",
+            error
+          );
+        }
+
+        scheduleWorker();
+      },
+      WORKER_POLL_INTERVAL_MS
+    );
+}
+
+// ============================================================
+// START WORKER
+// ============================================================
+
+function startWorker() {
+  if (workerStarted) {
+    return;
+  }
+
+  workerStarted = true;
+
+  console.log(
+    "Background job worker started"
+  );
+
+  // Recover jobs left behind by a previous process.
+  recoverProcessingJobs();
+
+  scheduleWorker();
+}
+
+// ============================================================
+// RECOVERY
+// ============================================================
+
+function recoverProcessingJobs() {
+  const result =
+    db
+      .prepare(`
+        UPDATE background_jobs
+        SET
+          status = 'retrying',
+          next_attempt_at = ?,
+          updated_at = ?
+        WHERE status = 'processing'
+      `)
+      .run(
+        nowSqliteDate(),
+        nowSqliteDate()
+      );
+
+  if (
+    Number(result.changes) > 0
+  ) {
+    console.log(
+      `Recovered ${result.changes} interrupted background job(s)`
+    );
+  }
+}
+
+// ============================================================
+// STOP WORKER
+// ============================================================
+
+function stopWorker() {
+  workerStarted = false;
+
+  if (workerTimer) {
+    clearTimeout(
+      workerTimer
+    );
+
+    workerTimer = null;
+  }
+}
+
+// ============================================================
+// ENQUEUE
+// ============================================================
 
 function enqueue(
   type,
-  handler,
-  payload = {}
+  handlerOrPayload,
+  maybePayload
 ) {
+  let payload;
+
+  /*
+   * Backward-compatible API:
+   *
+   * enqueue(type, handler, payload)
+   *
+   * New API:
+   *
+   * enqueue(type, payload)
+   */
+
   if (
-    typeof handler !== "function"
+    typeof handlerOrPayload === "function"
+  ) {
+    payload =
+      maybePayload || {};
+  } else {
+    payload =
+      handlerOrPayload || {};
+  }
+
+  if (
+    !type ||
+    typeof type !== "string"
   ) {
     throw new TypeError(
-      "Background job handler must be a function"
+      "Background job type is required"
     );
   }
 
-  jobCounter += 1;
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    Array.isArray(payload)
+  ) {
+    throw new TypeError(
+      "Background job payload must be an object"
+    );
+  }
 
-  const job = {
-    id: jobCounter,
-    type,
-    handler,
-    payload,
-    attempts: 0,
-    createdAt:
-      new Date().toISOString()
-  };
+  const maxAttempts =
+    getMaxAttempts();
 
-  queue.push(job);
+  const result =
+    db
+      .prepare(`
+        INSERT INTO background_jobs
+        (
+          type,
+          payload,
+          status,
+          attempts,
+          max_attempts,
+          next_attempt_at,
+          created_at,
+          updated_at
+        )
+        VALUES (?, ?, 'queued', 0, ?, ?, ?, ?)
+      `)
+      .run(
+        type,
+        JSON.stringify(payload),
+        maxAttempts,
+        nowSqliteDate(),
+        nowSqliteDate(),
+        nowSqliteDate()
+      );
+
+  const jobId =
+    Number(
+      result.lastInsertRowid
+    );
 
   console.log(
-    `[JOB ${job.id}] ${type} queued`
+    `[JOB ${jobId}] ${type} queued`
   );
 
-  // Do not await this.
-  //
-  // The worker starts independently from the HTTP request.
+  /*
+   * Start processing independently from
+   * the HTTP request.
+   */
   setImmediate(
     processQueue
   );
 
   return {
-    id: job.id,
-    type: job.type
+    id: jobId,
+    type
   };
 }
 
-// ------------------------------------------------------------
-// Queue status
-// ------------------------------------------------------------
+// ============================================================
+// STATUS
+// ============================================================
 
 function getQueueStatus() {
+  const result =
+    db
+      .prepare(`
+        SELECT
+          COUNT(*) AS total,
+          SUM(
+            CASE
+              WHEN status = 'queued'
+              THEN 1 ELSE 0
+            END
+          ) AS queued,
+          SUM(
+            CASE
+              WHEN status = 'processing'
+              THEN 1 ELSE 0
+            END
+          ) AS processing_count,
+          SUM(
+            CASE
+              WHEN status = 'retrying'
+              THEN 1 ELSE 0
+            END
+          ) AS retrying,
+          SUM(
+            CASE
+              WHEN status = 'completed'
+              THEN 1 ELSE 0
+            END
+          ) AS completed,
+          SUM(
+            CASE
+              WHEN status = 'failed'
+              THEN 1 ELSE 0
+            END
+          ) AS failed
+        FROM background_jobs
+      `)
+      .get();
+
   return {
+    totalJobs:
+      Number(result.total || 0),
+
     queuedJobs:
-      queue.length,
+      Number(result.queued || 0),
 
-    processing,
+    processingJobs:
+      Number(
+        result.processing_count || 0
+      ),
 
-    nextJobId:
-      jobCounter + 1
+    retryingJobs:
+      Number(result.retrying || 0),
+
+    completedJobs:
+      Number(result.completed || 0),
+
+    failedJobs:
+      Number(result.failed || 0),
+
+    workerRunning:
+      workerStarted,
+
+    processing
+  };
+}
+
+// ============================================================
+// JOB LOOKUP
+// ============================================================
+
+function getJob(jobId) {
+  const id =
+    Number(jobId);
+
+  if (
+    !Number.isInteger(id) ||
+    id <= 0
+  ) {
+    return null;
+  }
+
+  const job =
+    db
+      .prepare(`
+        SELECT
+          id,
+          type,
+          status,
+          attempts,
+          max_attempts,
+          next_attempt_at,
+          last_error,
+          created_at,
+          updated_at,
+          completed_at
+        FROM background_jobs
+        WHERE id = ?
+      `)
+      .get(id);
+
+  if (!job) {
+    return null;
+  }
+
+  return {
+    id: Number(job.id),
+    type: job.type,
+    status: job.status,
+    attempts: Number(job.attempts),
+    maxAttempts:
+      Number(job.max_attempts),
+    nextAttemptAt:
+      job.next_attempt_at,
+    lastError:
+      job.last_error,
+    createdAt:
+      job.created_at,
+    updatedAt:
+      job.updated_at,
+    completedAt:
+      job.completed_at
   };
 }
 
 module.exports = {
   enqueue,
-  getQueueStatus
+  startWorker,
+  stopWorker,
+  getQueueStatus,
+  getJob,
+  processQueue
 };

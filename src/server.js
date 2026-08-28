@@ -11,6 +11,7 @@ const submissionRoutes = require("./routes/submission.routes");
 const dashboardRoutes = require("./routes/dashboard.routes");
 const promoRoutes = require("./routes/promo.routes");
 const accountRoutes = require("./routes/account.routes");
+const jobService =require("./services/job.service");
 
 const app = express();
 
@@ -181,11 +182,14 @@ app.use((error, req, res, next) => {
 const PORT =
   process.env.PORT || 3000;
 
-app.listen(PORT, () => {
-  console.log(
-    `Server running on http://localhost:${PORT}`
-  );
-});
+const server =
+  app.listen(PORT, () => {
+    console.log(
+      `Server running on http://localhost:${PORT}`
+    );
+
+    jobService.startWorker();
+  });
 // ============================================================
 // GRACEFUL SHUTDOWN
 // ============================================================
@@ -195,7 +199,15 @@ function shutdown(signal) {
     `${signal} received. Shutting down server.`
   );
 
-  process.exit(0);
+  jobService.stopWorker();
+
+  server.close(() => {
+    process.exit(0);
+  });
+
+  setTimeout(() => {
+    process.exit(0);
+  }, 5000).unref();
 }
 
 process.on(

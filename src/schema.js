@@ -100,6 +100,32 @@ db.exec(`
 
 
   /* =========================
+     BACKGROUND JOBS
+     ========================= */
+
+  CREATE TABLE IF NOT EXISTS background_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+    type TEXT NOT NULL,
+
+    payload TEXT NOT NULL,
+
+    status TEXT NOT NULL DEFAULT 'queued',
+
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 3,
+
+    next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    last_error TEXT,
+
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at TEXT
+  );
+
+
+  /* =========================
      INDEXES
      ========================= */
 
@@ -123,4 +149,13 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_promo_codes_expires
     ON promo_codes(expires_at);
+
+  CREATE INDEX IF NOT EXISTS idx_background_jobs_status
+    ON background_jobs(status);
+
+  CREATE INDEX IF NOT EXISTS idx_background_jobs_next_attempt
+    ON background_jobs(next_attempt_at);
+
+  CREATE INDEX IF NOT EXISTS idx_background_jobs_type
+    ON background_jobs(type);
 `);

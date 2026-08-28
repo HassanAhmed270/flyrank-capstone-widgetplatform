@@ -324,13 +324,13 @@ async function createSubmission(widgetId, data, ip = null) {
 
  try {
   jobService.enqueue(
-    "promo-notification",
-    notificationService.sendPromoNotification,
-    {
-      email: cleanEmail,
-      promoCode
-    }
-  );
+  "promo-notification",
+  notificationService.sendPromoNotification,
+  {
+    email: cleanEmail,
+    promoCode
+  }
+);
 } catch (error) {
   // Queue failure is also non-critical.
   //
