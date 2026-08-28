@@ -11,6 +11,7 @@ Repository: `HassanAhmed270/flyrank-capstone-widgetplatform`
 Local project: `D:\FlyRankBackend\flyrank-capstone-widgetplatform`
 
 API: `http://localhost:3000`
+
 Test origin: `http://localhost:5500`
 
 **Instruction:** Do not redo completed work. Inspect the current repository state and continue from the current gap.
@@ -65,24 +66,39 @@ Gap 2 — PASS
 Gap 3 — PASS
 Gap 4 — PASS
 Gap 5 — PASS
+Gap 6 — PASS
+Gap 7 — PASS
+Gap 8 — PASS
 ```
 
 **Next:**
 
 ```text
-Gap 6 — Honeypot proof
+Gap 9 — Final compliance / evidence / remaining verification
 ```
 
-Planned remaining work:
+Planned remaining areas should be determined from the current repository after inspection.
+
+Potential remaining areas:
 
 ```text
-Gap 6 — Honeypot proof
-Gap 7 — Background-job complete HTTP + DB evidence
-Gap 8 — Tenant isolation + second-origin widget verification
-Gap 9 — Final compliance/evidence/documentation
+Widget second-origin / embed flow
+Widget script/config/caching/versioning
+Dashboard verification
+Idempotency proof
+Final security/compliance review
+README.md
+EVIDENCE.md
+BUILDLOG.md
+capstone.yaml
+.env.example
+.gitignore
+Final test/evidence pass
 ```
 
 Gap numbers are continuation labels, not fixed defect counts. Combine/split if repository inspection warrants it.
+
+**Do not redo Gaps 1–8 unless a regression is discovered.**
 
 ---
 
@@ -95,6 +111,8 @@ Gap numbers are continuation labels, not fixed defect counts. Combine/split if r
 Completed before this continuation state.
 
 Do not redo unless a regression is discovered.
+
+---
 
 ## Gap 2 — Public Submission Hardening
 
@@ -119,6 +137,8 @@ Main service:
 src/services/submission.service.js
 ```
 
+---
+
 ## Gap 3 — SQLite Persistence Compatibility
 
 **PASS**
@@ -141,6 +161,8 @@ COMMIT
 with rollback on failure.
 
 **Do not reintroduce `db.transaction()` unless the database implementation changes.**
+
+---
 
 ## Gap 4 — Geo Resilience
 
@@ -166,6 +188,7 @@ Deterministic tests:
 
 ```text
 FAIL-A → Provider B succeeds
+
 FAIL-ALL → null geo
 ```
 
@@ -173,6 +196,7 @@ Verified:
 
 ```text
 FAIL-A
+
 { country: 'Pakistan', city: 'Lahore', provider: 'provider-b' }
 ```
 
@@ -180,6 +204,7 @@ and:
 
 ```text
 FAIL-ALL
+
 { country: null, city: null, provider: null }
 ```
 
@@ -189,7 +214,7 @@ Do not expose public controls solely to force provider failures.
 
 ---
 
-# 4. Gap 5 — Rate Limiting
+## Gap 5 — Rate Limiting
 
 **PASS**
 
@@ -208,7 +233,7 @@ RateLimit-Remaining
 RateLimit-Reset
 ```
 
-The actual burst test was completed and the limiter produced the required:
+The actual burst test produced:
 
 ```text
 HTTP 429 Too Many Requests
@@ -220,47 +245,9 @@ Therefore Gap 5 is complete.
 
 ---
 
-# 5. Confirmed Submission Protections
-
-Public endpoint:
-
-```text
-POST /api/submissions/1
-```
-
-Valid cross-origin submission:
-
-```text
-Origin: http://localhost:5500
-HTTP 201 Created
-Access-Control-Allow-Origin: http://localhost:5500
-```
+# 4. Gap 6 — Honeypot
 
 **PASS**
-
-Malformed JSON:
-
-```text
-HTTP 400
-Invalid JSON payload
-```
-
-**PASS**
-
-Oversized JSON:
-
-```text
-HTTP 413
-Request payload is too large
-```
-
-**PASS**
-
----
-
-# 6. Gap 6 — Honeypot
-
-**CURRENT TASK**
 
 Implementation exists in:
 
@@ -282,104 +269,148 @@ A non-empty value produces:
 
 and the controller returns a generic HTTP 200 response.
 
-Test:
+Tested with a honeypot-filled submission.
 
-```json
-{
-  "email": "bot-test@example.com",
-  "website": "http://spam.example"
-}
+The actual HTTP result was:
+
+```text
+HTTP 200 OK
+
+{"message":"Submission received successfully"}
 ```
 
-Required proof:
+Database verification was then performed using the exact honeypot email.
+
+Result:
+
+```text
+SUBMISSIONS FOR HONEYPOT EMAIL:
+empty
+
+PROMO CODES LINKED TO HONEYPOT EMAIL:
+empty
+```
+
+This proves:
 
 ```text
 honeypot filled
       ↓
 HTTP 200 generic response
       ↓
-no legitimate submission stored
+no submission persisted
+      ↓
+no promo code generated
 ```
 
-Verify storage using the database or owner submission endpoint.
+**Gap 6 — PASS**
 
-If proven, mark Gap 6 **PASS** and continue to Gap 7.
+Do not repeat unless a regression is discovered.
 
 ---
 
-# 7. Gap 7 — Background Notification Jobs
+# 5. Gap 7 — Background Notification Jobs
 
-**STATUS: IMPLEMENTED / FINAL EVIDENCE NEEDED**
+**PASS**
 
 Main files:
 
 ```text
 src/services/job.service.js
 src/services/submission.service.js
+src/services/notification.service.js
 ```
 
-Worker starts with the server:
+Worker starts with the server.
+
+Successful jobs were previously verified.
+
+Failure/retry behavior was verified with forced notification failure.
+
+A complete Gap 7 test was performed using:
 
 ```text
-Background job worker started
+email:
+gap7-success-20260828174500@example.com
 ```
 
-Successful jobs have been verified:
+The submission was persisted:
 
 ```text
-[JOB X] promo-notification queued
-[JOB X] promo-notification attempt 1/3
-[JOB X] promo-notification completed successfully
+submission id: 12
+widget_id: 1
+owner_id: 1
+email: gap7-success-20260828174500@example.com
 ```
 
-Failure/retry behavior was also verified.
-
-Job 6:
+Promo was persisted:
 
 ```text
+promo id: 12
+submission_id: 12
+widget_id: 1
+code: SAVE-C4U1FJ
+discount_percentage: 10
+```
+
+Background job:
+
+```text
+id: 7
+type: promo-notification
 status: failed
 attempts: 3
 max_attempts: 3
 last_error: Forced notification failure for testing
 ```
 
-Server output confirmed:
-
-```text
-attempt 1/3
-retrying
-attempt 2/3
-retrying
-attempt 3/3
-permanently failed
-```
+The job payload contained the same submission email and generated promo code.
 
 This proves:
 
-* persistence
-* worker processing
-* retries
-* maximum attempts
-* permanent failure state
-* failure alert
-
-Remaining proof:
-
 ```text
-successful HTTP submission
-        ↓
+HTTP submission
+      ↓
 submission persisted
-        ↓
+      ↓
+promo persisted
+      ↓
 notification job queued
-        ↓
-job independently completes/fails
+      ↓
+worker attempts notification
+      ↓
+3 attempts
+      ↓
+permanent failure
 ```
 
-The main request must not depend on notification success.
+Most importantly, notification failure did **not** prevent the main submission/promo persistence.
+
+Failure injection was confirmed to exist only as a controlled test mechanism:
+
+```text
+src/services/notification.service.js
+```
+
+Relevant environment control:
+
+```text
+NOTIFICATION_FORCE_FAILURE=true
+```
+
+Relevant error:
+
+```text
+Forced notification failure for testing
+```
+
+**Gap 7 — PASS**
+
+Do not repeat the retry investigation unless a regression is discovered.
 
 ---
 
-# 8. Submission Service
+# 6. Submission Service
 
 Main file:
 
@@ -407,11 +438,13 @@ same widget + same email
 existing active promo returned
 ```
 
-This provides partial idempotency; explicit proof remains needed.
+This provides partial idempotency.
+
+Explicit idempotency proof remains a possible final verification item if required by the capstone acceptance criteria.
 
 ---
 
-# 9. Routes / Controller
+# 7. Routes / Controller
 
 Submission routes:
 
@@ -429,7 +462,9 @@ Protected:
 
 ```text
 GET /api/submissions/owner/summary
+
 GET /api/submissions/owner
+
 GET /api/submissions/owner/:id
 ```
 
@@ -446,46 +481,242 @@ controller
 Controller behavior:
 
 ```text
-spam            → 200 generic response
-existing promo  → 200
-new submission  → 201
-known errors    → appropriate status
+spam             → 200 generic response
+
+existing promo   → 200
+
+new submission   → 201
+
+known errors     → appropriate status
 ```
 
 ---
 
-# 10. Known Database/Test State
+# 8. Gap 8 — Tenant Isolation
+
+**PASS**
+
+Gap 8 proved backend tenant isolation using two separate authenticated users.
+
+Tenant A:
+
+```text
+user id: 1
+email: hassaanuser@gmail.com
+```
+
+Tenant B:
+
+```text
+user id: 2
+email: gap8-tenant-b-20260828180000@example.com
+```
 
 Known widget:
 
 ```text
-id   owner_id   title             active
-1    1          Want 10% OFF?     1
+widget id: 1
+owner_id: 1
+title: Want 10% OFF?
+active: 1
 ```
 
-Background jobs have been created and tested, including successful Jobs 1–5 and failed Job 6.
+## Tenant B GET test
 
----
-
-# 11. Tenant Isolation
-
-**STATUS: PROOF NEEDED**
-
-Must prove backend enforcement of:
+Request:
 
 ```text
-Tenant A cannot read Tenant B widgets.
-Tenant A cannot modify Tenant B widgets.
-Tenant A cannot read Tenant B submissions.
+GET /api/widgets/1
+Authorization: Bearer <Tenant B token>
 ```
 
-Inspect backend owner/tenant conditions and perform actual cross-tenant requests.
+Result:
 
-Do not rely on frontend restrictions.
+```text
+{"message":"Widget not found"}
+```
+
+**PASS**
+
+Tenant B could not access Tenant A's widget.
 
 ---
 
-# 12. Widget / Second-Origin Flow
+## Tenant B UPDATE test
+
+Request:
+
+```text
+PUT /api/widgets/1
+Authorization: Bearer <Tenant B token>
+```
+
+Result:
+
+```text
+{"message":"Widget not found"}
+```
+
+**PASS**
+
+Tenant B could not modify Tenant A's widget.
+
+---
+
+## Tenant B DELETE test
+
+Request:
+
+```text
+DELETE /api/widgets/1
+Authorization: Bearer <Tenant B token>
+```
+
+Result:
+
+```text
+{"message":"Widget not found"}
+```
+
+**PASS**
+
+Tenant B could not delete Tenant A's widget.
+
+---
+
+## Tenant A preservation test
+
+After Tenant B's DELETE attempt:
+
+```text
+GET /api/widgets/1
+Authorization: Bearer <Tenant A token>
+```
+
+Result:
+
+```text
+HTTP 200 OK
+```
+
+The widget remained available and belonged to:
+
+```text
+owner_id: 1
+```
+
+**PASS**
+
+This proves the unauthorized DELETE did not affect the legitimate owner's resource.
+
+---
+
+## Database ownership proof
+
+Final DB verification showed:
+
+```text
+USERS:
+
+id   email
+1    hassaanuser@gmail.com
+2    gap8-tenant-b-20260828180000@example.com
+```
+
+and:
+
+```text
+WIDGET OWNERSHIP:
+
+id   owner_id   title            active
+1    1          Want 10% OFF?    1
+```
+
+Therefore:
+
+```text
+Tenant A owns widget 1
+Tenant B is a different user
+Tenant B cannot read widget 1
+Tenant B cannot update widget 1
+Tenant B cannot delete widget 1
+Tenant A can still read widget 1
+```
+
+---
+
+## Code-level isolation evidence
+
+Repository inspection showed owner filtering throughout the relevant services.
+
+Examples:
+
+```text
+src/services/widget.service.js
+src/services/submission.service.js
+src/services/promo.service.js
+src/services/dashboard.service.js
+```
+
+Widget queries use owner-aware conditions such as:
+
+```text
+WHERE owner_id = ?
+```
+
+and widget-specific operations use conditions equivalent to:
+
+```text
+WHERE id = ?
+AND owner_id = ?
+```
+
+Submission and dashboard queries similarly constrain records using owner identity.
+
+**Gap 8 — PASS**
+
+Do not redo tenant isolation unless a later change touches authorization/ownership logic.
+
+---
+
+# 9. Known Database/Test State
+
+Known users:
+
+```text
+id 1
+email hassaanuser@gmail.com
+
+id 2
+email gap8-tenant-b-20260828180000@example.com
+```
+
+Known widget:
+
+```text
+id        owner_id    title
+1         1           Want 10% OFF?
+```
+
+Background jobs have been created and tested.
+
+Known successful and failed notification jobs exist in the SQLite database.
+
+Gap 7 test job:
+
+```text
+id: 7
+type: promo-notification
+status: failed
+attempts: 3
+max_attempts: 3
+```
+
+Do not assume database IDs remain identical after database reset/reseed. If testing against a fresh DB, discover current IDs first.
+
+---
+
+# 10. Widget / Second-Origin Flow
 
 **STATUS: FINAL VERIFICATION NEEDED**
 
@@ -501,22 +732,39 @@ http://localhost:3000
 POST /api/submissions/1
 ```
 
+Inspect the current repository before assuming a widget script exists.
+
 Verify:
 
-* widget script endpoint
-* versioning
-* public configuration
-* cache headers
+* widget script endpoint, if implemented
+* public configuration endpoint
 * embed snippet
-* rendering on second origin
+* versioning, if implemented
+* cache headers
+* rendering on a second origin
 * successful submission
 * CORS
+* whether the widget is actually embeddable as required by the capstone
 
-Prefer browser verification over curl alone.
+Existing public widget configuration route:
+
+```text
+GET /api/widgets/:id/config
+```
+
+Route file:
+
+```text
+src/routes/widget.routes.js
+```
+
+Do not invent or add an embed architecture merely because the checklist mentions it. First inspect the actual repository and capstone requirements.
+
+Prefer browser verification where practical.
 
 ---
 
-# 13. Dashboard
+# 11. Dashboard
 
 **STATUS: FINAL VERIFICATION NEEDED**
 
@@ -532,15 +780,25 @@ Verify:
 * geography breakdown
 * frontend/backend consistency
 
+Relevant services include:
+
+```text
+src/services/dashboard.service.js
+src/services/submission.service.js
+src/services/widget.service.js
+```
+
+Tenant isolation must remain intact while testing dashboard endpoints.
+
 ---
 
-# 14. Idempotency
+# 12. Idempotency
 
-**STATUS: PROOF NEEDED**
+**STATUS: PROOF NEEDED IF REQUIRED**
 
-Current behavior reuses an active promo for the same widget/email.
+Current implementation checks for an existing active promo for the same widget/email.
 
-Prove:
+Expected behavior:
 
 ```text
 same widget + same email
@@ -552,9 +810,13 @@ same promo returned
 no unintended duplicate active promo
 ```
 
+If this is an acceptance requirement, perform one deterministic duplicate-submission test and verify both HTTP behavior and DB state.
+
+Do not modify the implementation unless the test reveals an actual defect.
+
 ---
 
-# 15. Architecture / Security
+# 13. Architecture / Security
 
 Maintain:
 
@@ -584,20 +846,40 @@ passwords
 
 `.env.example` must contain safe placeholders.
 
+Review:
+
+* authentication
+* authorization
+* tenant isolation
+* CORS
+* input validation
+* payload limits
+* rate limiting
+* honeypot
+* SQL parameterization
+* secret handling
+* error leakage
+* production configuration
+
 If AI is used, verify required AI usage/cost tracking and budget controls.
 
 ---
 
-# 16. Required Final Files
+# 14. Required Final Files
 
 Verify:
 
 ```text
 README.md
+
 capstone.yaml
+
 EVIDENCE.md
+
 BUILDLOG.md
+
 .env.example
+
 .gitignore
 ```
 
@@ -621,11 +903,19 @@ base_url:
 
 `EVIDENCE.md` must contain concrete proof for each acceptance requirement.
 
-`BUILDLOG.md` must record AI assistance, mistakes, debugging decisions, and significant changes.
+`BUILDLOG.md` must record:
+
+* AI assistance
+* mistakes
+* debugging decisions
+* significant changes
+* important implementation decisions
+
+Do not fabricate evidence. Only document tests actually performed.
 
 ---
 
-# 17. Git
+# 15. Git
 
 Keep `main` runnable.
 
@@ -633,50 +923,70 @@ Use meaningful commits such as:
 
 ```text
 test: prove submission rate limiting
+
 test: prove honeypot protection
+
 test: prove geo provider fallback
+
 test: prove notification failure tolerance
+
 test: prove tenant isolation
 ```
 
 Do not rewrite history unnecessarily.
 
----
+Before final submission:
 
-# 18. Current Status
+```text
+git status
+git log --oneline
+```
 
-| Requirement                     | Status             |
-| ------------------------------- | ------------------ |
-| Valid cross-origin submission   | PASS               |
-| CORS                            | PASS               |
-| Submission persistence          | PASS               |
-| Promo generation                | PASS               |
-| Malformed JSON → 400            | PASS               |
-| Oversized payload → 413         | PASS               |
-| Rate-limit middleware           | PASS               |
-| Actual rate burst → 429         | **PASS**           |
-| Honeypot implementation         | IMPLEMENTED        |
-| Honeypot storage proof          | **NEXT**           |
-| Provider A → B fallback         | PASS               |
-| Both geo providers down         | PASS               |
-| Geo graceful degradation        | PASS               |
-| Background job                  | PASS               |
-| Background retry/failure        | PASS               |
-| Job 6 DB failure state          | PASS               |
-| HTTP + background-job isolation | EVIDENCE NEEDED    |
-| Tenant isolation                | PROOF NEEDED       |
-| Dashboard visibility            | FINAL VERIFICATION |
-| Widget second-origin flow       | FINAL VERIFICATION |
-| Widget caching/versioning       | FINAL VERIFICATION |
-| Idempotency                     | PROOF NEEDED       |
-| Documentation                   | FINAL VERIFICATION |
-| EVIDENCE.md                     | NEEDS COMPLETION   |
-| BUILDLOG.md                     | NEEDS COMPLETION   |
-| capstone.yaml                   | FINAL VERIFICATION |
+Confirm there are no accidental secrets or temporary test files.
 
 ---
 
-# 19. Testing Rule
+# 16. Current Status
+
+| Requirement                                           | Status             |
+| ----------------------------------------------------- | ------------------ |
+| Valid cross-origin submission                         | PASS               |
+| CORS                                                  | PASS               |
+| Submission persistence                                | PASS               |
+| Promo generation                                      | PASS               |
+| Malformed JSON → 400                                  | PASS               |
+| Oversized payload → 413                               | PASS               |
+| Rate-limit middleware                                 | PASS               |
+| Actual rate burst → 429                               | PASS               |
+| Honeypot implementation                               | PASS               |
+| Honeypot HTTP response                                | PASS               |
+| Honeypot storage proof                                | PASS               |
+| Provider A → B fallback                               | PASS               |
+| Both geo providers down                               | PASS               |
+| Geo graceful degradation                              | PASS               |
+| Background job                                        | PASS               |
+| Background retry/failure                              | PASS               |
+| Job permanent-failure state                           | PASS               |
+| Notification failure isolation                        | PASS               |
+| Submission survives notification failure              | PASS               |
+| Tenant A own widget access                            | PASS               |
+| Tenant B cannot read Tenant A widget                  | PASS               |
+| Tenant B cannot modify Tenant A widget                | PASS               |
+| Tenant B cannot delete Tenant A widget                | PASS               |
+| Tenant A resource preserved after unauthorized DELETE | PASS               |
+| Widget second-origin flow                             | FINAL VERIFICATION |
+| Widget caching/versioning                             | FINAL VERIFICATION |
+| Dashboard visibility                                  | FINAL VERIFICATION |
+| Idempotency                                           | PROOF NEEDED       |
+| Documentation                                         | FINAL VERIFICATION |
+| EVIDENCE.md                                           | NEEDS COMPLETION   |
+| BUILDLOG.md                                           | NEEDS COMPLETION   |
+| capstone.yaml                                         | FINAL VERIFICATION |
+| Final security review                                 | PENDING            |
+
+---
+
+# 17. Testing Rule
 
 For each remaining requirement:
 
@@ -689,59 +999,118 @@ For each remaining requirement:
 7. Record evidence.
 8. Move to the next gap.
 
-Do not redo completed gaps or gold-plate.
+Do not redo completed gaps.
 
-Goal:
+Do not gold-plate.
+
+Do not add functionality simply because it might be useful.
+
+The goal is:
 
 > Fully working + resilient + demonstrably compliant + ready for submission.
 
 ---
 
-# 20. Exact Continuation Point
+# 18. Exact Continuation Point
 
-**Gap 5 is COMPLETE.**
+**Gaps 1–8 are COMPLETE.**
 
-The next session must start here:
-
-```text
-Gap 6 — Honeypot proof
-```
-
-Immediate action:
+The next session must start at:
 
 ```text
-POST /api/submissions/1
+Gap 9 — Final compliance / remaining verification
 ```
 
-with:
+The first action must be **repository inspection**, not implementation.
 
-```json
-{
-  "email": "bot-test@example.com",
-  "website": "http://spam.example"
-}
-```
-
-Then verify:
+Start by determining which of the following are actually implemented:
 
 ```text
-HTTP 200
-+
-generic success response
-+
-no legitimate submission stored
+1. Widget second-origin/embed flow
+2. Public widget configuration
+3. Widget script/versioning/caching
+4. Dashboard endpoints/frontend
+5. Idempotency behavior
+6. Final documentation files
+7. capstone.yaml
+8. EVIDENCE.md
+9. BUILDLOG.md
+10. Final security/compliance requirements
 ```
 
-If confirmed:
+Use the existing repository as the source of truth.
+
+**Do not restart from Gap 1, Gap 2, Gap 3, Gap 4, Gap 5, Gap 6, Gap 7, or Gap 8.**
+
+---
+
+# 19. Important Test Evidence Already Proven
+
+### Honeypot
 
 ```text
-Gap 6 — PASS
+Filled honeypot
+→ HTTP 200
+→ generic success response
+→ no submission
+→ no promo
 ```
 
-Then continue directly to:
+### Rate limiting
 
 ```text
-Gap 7 — Background-job complete HTTP + DB evidence
+5 requests / 60 seconds
+→ rate-limit headers
+→ burst exceeds limit
+→ HTTP 429
 ```
 
-**Do not restart from Gap 1, Gap 2, Gap 3, Gap 4, or Gap 5.**
+### Geo fallback
+
+```text
+Provider A failure
+→ Provider B
+→ successful geo
+```
+
+and:
+
+```text
+Provider A failure
+→ Provider B failure
+→ null geo
+→ submission continues
+```
+
+### Background notification
+
+```text
+Submission
+→ DB persistence
+→ promo persistence
+→ job queued
+→ notification attempts
+→ 3 attempts
+→ permanent failure
+→ submission remains successful
+```
+
+### Tenant isolation
+
+```text
+Tenant A owns Widget 1
+
+Tenant B GET Widget 1
+→ Widget not found
+
+Tenant B PUT Widget 1
+→ Widget not found
+
+Tenant B DELETE Widget 1
+→ Widget not found
+
+Tenant A GET Widget 1
+→ 200 OK
+```
+
+These are completed evidence areas and should not be retested unless later code changes create a possible regression.
