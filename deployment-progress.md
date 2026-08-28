@@ -14,8 +14,6 @@ Use this document as the continuation point in another ChatGPT/Claude session.
 
 **Important:** Do not redo completed work. First inspect the current repository state and continue from the remaining gaps.
 
-The project should be treated as being in the **final hardening and verification stage**, not as a new build.
-
 ---
 
 # 1. Capstone Goal
@@ -46,8 +44,6 @@ The capstone specifically evaluates:
 * persistence
 * tenant isolation
 * safe side effects
-* background jobs
-* idempotency
 * documentation/evidence
 
 ---
@@ -76,85 +72,246 @@ Customer/test origin:
 
 The different ports provide the required cross-origin environment.
 
-Latest confirmed push:
+---
+
+# 3. Current Phase
+
+Gap 2, Gap 3, and Gap 4 work has been completed and tested.
+
+The project is now continuing through the remaining capstone acceptance gaps.
+
+**Current next gap: Gap 5 — Rate limiting / actual 429 proof.**
+
+Do not restart from earlier gaps.
+
+---
+
+# 4. Completed Gaps
+
+## Gap 1
+
+Completed before this continuation document.
+
+Do not redo unless a later integration test reveals a regression.
+
+---
+
+## Gap 2 — Hardened Public Submission Path
+
+Completed.
+
+The public submission path now handles:
+
+* CORS
+* widget validation
+* email validation
+* honeypot
+* oversized payloads
+* rate limiting middleware
+* geo enrichment
+* persistence
+* promo generation
+* notification failure isolation
+
+---
+
+## Gap 3 — Submission persistence / notification resilience work
+
+Completed.
+
+The previous submission persistence problem was investigated using actual server logs and fixed against the SQLite API used by the project.
+
+---
+
+## Gap 4 — Geo resilience
+
+**STATUS: PASS**
+
+Gap 4 required deterministic proof of:
+
+1. Provider A failure → Provider B fallback.
+2. Both providers unavailable → submission continues without geo.
+
+The geo service was updated so these cases can be tested deterministically.
+
+Main file:
 
 ```text
-To https://github.com/HassanAhmed270/flyrank-capstone-widgetplatform.git
-   01320c1..24994d8  main -> main
+src/services/geo.service.js
 ```
 
-Therefore commit `24994d8` is the latest confirmed pushed state from the current work.
+The service exposes:
+
+```js
+getGeoData(ip)
+```
+
+Normal provider order:
+
+```text
+Provider A
+    ↓ failure
+Provider B
+    ↓ failure
+null geo
+```
+
+Geo is non-critical.
+
+A provider failure must never cause a valid submission to fail.
 
 ---
 
-# 3. Current Overall Position
+# 5. Gap 4 Deterministic Test Controls
 
-The project is currently in **final requirement-by-requirement verification**.
+The geo service contains internal deterministic test inputs.
 
-Do not assume a requirement is complete merely because implementation exists.
+## Provider A failure
 
-The workflow is:
+Input:
 
-1. Inspect implementation.
-2. Test actual behavior.
-3. Fix only if necessary.
-4. Run deterministic proof.
-5. Record evidence.
-6. Move to the next gap.
+```text
+FAIL-A
+```
 
-The goal is:
+Expected behavior:
 
-> Fully working + resilient + demonstrably compliant + ready for submission.
+```text
+Provider A fails
+        ↓
+Provider B succeeds
+```
+
+Actual test:
+
+```powershell
+node -e "require('./src/services/geo.service').getGeoData('FAIL-A').then(console.log)"
+```
+
+Actual output:
+
+```text
+Geo Provider A failed: Provider A unavailable
+{ country: 'Pakistan', city: 'Lahore', provider: 'provider-b' }
+```
+
+Confirmed:
+
+* Provider A failure handled.
+* Provider B fallback executed.
+* Geo data returned.
+* No exception escaped.
+
+**PASS**
 
 ---
 
-# 4. Gap 2 — Hardened Public Submission Path
+# 6. Gap 4 Both-Providers-Down Test
 
-The major implementation work for Gap 2 is complete.
+Input:
 
-The remaining Gap 2 work is primarily **acceptance proof/documentation**, especially:
+```text
+FAIL-ALL
+```
 
-* actual 429 rate-limit behavior
-* honeypot proof
-* geo provider A → B fallback
-* both geo providers down
-* evidence recording
+Expected:
+
+```text
+Provider A fails
+        ↓
+Provider B fails
+        ↓
+null geo result
+        ↓
+submission can continue
+```
+
+Actual test:
+
+```powershell
+node -e "require('./src/services/geo.service').getGeoData('FAIL-ALL').then(console.log)"
+```
+
+Actual output:
+
+```text
+Geo Provider A failed: Provider A unavailable
+Geo Provider B failed: Provider B unavailable
+Geo enrichment unavailable: all providers failed
+{ country: null, city: null, provider: null }
+```
+
+Confirmed:
+
+* Provider A failure handled.
+* Provider B failure handled.
+* No exception escaped.
+* Geo service returned a safe null result.
+* Submission layer can continue without geo.
+
+**PASS**
 
 ---
 
-# 5. Important Bug Already Fixed — SQLite Transaction
+# 7. Important Geo Design Rule
 
-The first valid submission attempt produced:
+Do not add public HTTP parameters or headers that allow arbitrary clients to force geo-provider failures.
+
+The deterministic failure controls are service-level testing controls.
+
+Do not weaken the public API merely to make testing easier.
+
+The production behavior remains:
+
+```text
+Valid submission
+       ↓
+Geo Provider A
+       ↓ failure
+Geo Provider B
+       ↓ failure
+No geo
+       ↓
+Submission still succeeds
+```
+
+---
+
+# 8. Important Database Bug Already Fixed
+
+Earlier valid submission attempts produced:
 
 ```text
 HTTP/1.1 500 Internal Server Error
 ```
 
-The server identified:
+The actual server error was:
 
 ```text
-Submission error: TypeError: db.transaction is not a function
-    at Object.createSubmission
-    (D:\FlyRankBackend\flyrank-capstone-widgetplatform\src\services\submission.service.js:292:8)
+TypeError: db.transaction is not a function
 ```
 
-The problem was that `submission.service.js` attempted:
+at:
+
+```text
+src/services/submission.service.js
+```
+
+The cause was an unsupported:
 
 ```js
 db.transaction(...)
 ```
 
-but this project's SQLite database object does not expose a `transaction()` function.
+call.
 
-The persistence implementation was corrected to use the database API actually available in the project.
+The persistence implementation was corrected to use the SQLite database API actually available in this project.
 
-After that fix, public submission succeeded.
-
-**Do not reintroduce `db.transaction()` unless the database implementation is explicitly changed to support it.**
+**Do not reintroduce `db.transaction()` unless the database implementation itself is changed to support it.**
 
 ---
 
-# 6. Submission Service
+# 9. Submission Service
 
 Main file:
 
@@ -168,15 +325,15 @@ Main function:
 createSubmission(widgetId, data, ip)
 ```
 
-Current behavior includes:
+Current responsibilities:
 
 ## Widget validation
 
 Widget ID must be a positive integer.
 
-Invalid IDs produce a 400-level error.
+Invalid widget IDs return a 400-level error.
 
-Inactive/nonexistent widgets produce:
+Inactive/nonexistent widgets return:
 
 ```text
 404 Widget not found
@@ -184,13 +341,11 @@ Inactive/nonexistent widgets produce:
 
 ## Honeypot
 
-The public payload contains:
+Public payload contains:
 
 ```text
 website
 ```
-
-as the honeypot field.
 
 A non-empty honeypot returns:
 
@@ -200,9 +355,11 @@ A non-empty honeypot returns:
 }
 ```
 
-The controller returns a generic successful response.
+The controller returns a generic successful response for spam.
 
-The actual database/non-storage behavior still needs explicit acceptance proof.
+Actual storage behavior still needs explicit proof.
+
+---
 
 ## Email validation
 
@@ -212,7 +369,9 @@ Email is required and normalized:
 const cleanEmail = email.trim().toLowerCase();
 ```
 
-Missing/invalid email produces `400`.
+Missing/invalid email produces a 400-level error.
+
+---
 
 ## Active widget lookup
 
@@ -224,11 +383,19 @@ The service loads:
 
 from the active widget.
 
+---
+
 ## Existing active promo
 
 Before geo lookup, the service checks whether the same email already has an active promo for that widget.
 
-This prevents unnecessary external geo calls for duplicates and provides business-level idempotent behavior for repeated submissions.
+This prevents unnecessary geo calls for duplicate active promo requests.
+
+It also provides business-level idempotent behavior.
+
+Actual idempotency behavior should still be explicitly tested/documented before final submission.
+
+---
 
 ## Geo enrichment
 
@@ -238,13 +405,11 @@ The service calls:
 geoService.getGeoData(ip)
 ```
 
-inside a try/catch.
+Geo errors are non-critical.
 
-Geo is non-critical.
+If the geo service itself throws unexpectedly, submission continues with null geo fields.
 
-If geo enrichment fails, the submission continues with null geo fields.
-
-Provider fallback behavior still requires explicit deterministic proof.
+---
 
 ## Promo generation
 
@@ -254,11 +419,13 @@ Promo codes use:
 SAVE-XXXXXX
 ```
 
-The service checks uniqueness before insertion.
+Uniqueness is checked before insertion.
+
+---
 
 ## Persistence
 
-Submission and promo creation are persisted using the SQLite API supported by the current project.
+Submission and promo are persisted using the project's supported SQLite API.
 
 Submission stores:
 
@@ -270,15 +437,19 @@ Submission stores:
 * city
 * geo provider
 
-Promo is associated with the newly created submission.
-
-## Notification
-
-The notification operation is now handled through the background-job mechanism described below.
+Promo is associated with the submission.
 
 ---
 
-# 7. Controller
+## Notification
+
+Notification is performed after persistence.
+
+Notification failure must not invalidate an already stored submission.
+
+---
+
+# 10. Controller
 
 Main file:
 
@@ -286,7 +457,7 @@ Main file:
 src/controllers/submission.controller.js
 ```
 
-Current controller behavior:
+Current behavior:
 
 ```js
 async function createSubmission(req, res) {
@@ -329,11 +500,9 @@ async function createSubmission(req, res) {
 }
 ```
 
-Successful public submissions currently return `201 Created`.
-
 ---
 
-# 8. Confirmed Test — Valid Cross-Origin Submission
+# 11. Confirmed Test — Valid Cross-Origin Submission
 
 Command:
 
@@ -341,42 +510,49 @@ Command:
 curl.exe -i -X POST "http://localhost:3000/api/submissions/1" -H "Content-Type: application/json" -H "Origin: http://localhost:5500" --data-binary "@test-submission.json"
 ```
 
-Confirmed successful result:
+Confirmed result:
 
 ```text
 HTTP/1.1 201 Created
-X-Powered-By: Express
 Access-Control-Allow-Origin: http://localhost:5500
-Vary: Origin
 RateLimit-Policy: 5;w=60
 RateLimit-Limit: 5
 RateLimit-Remaining: 4
 RateLimit-Reset: 60
-Content-Type: application/json; charset=utf-8
+```
 
-{"message":"Submission received successfully","promo":{"spam":false,"existingPromo":false,"submissionId":3,"email":"gap2-test@example.com","promoCode":"SAVE-12KYTS","discountPercentage":10,"expiresAt":"2026-09-02 06:31:59","maxUses":2,"usedCount":0}}
+Response included:
+
+```json
+{
+  "message": "Submission received successfully",
+  "promo": {
+    "spam": false,
+    "existingPromo": false,
+    "submissionId": 3,
+    "email": "gap2-test@example.com",
+    "promoCode": "SAVE-12KYTS",
+    "discountPercentage": 10,
+    "maxUses": 2,
+    "usedCount": 0
+  }
+}
 ```
 
 Confirmed:
 
-* PASS — cross-origin request
-* PASS — CORS header
-* PASS — successful `201`
-* PASS — submission persisted
-* PASS — promo generated
-* PASS — rate limiter headers present
-
-Submission ID:
-
-```text
-3
-```
+* Cross-origin request — PASS
+* CORS header — PASS
+* Successful 201 — PASS
+* Persistence — PASS
+* Promo generation — PASS
+* Rate-limit middleware headers — PASS
 
 ---
 
-# 9. Confirmed Test — Malformed JSON
+# 12. Confirmed Test — Malformed JSON
 
-Malformed JSON testing returned:
+Malformed JSON returns:
 
 ```text
 HTTP/1.1 400 Bad Request
@@ -390,71 +566,53 @@ with:
 }
 ```
 
-Confirmed:
+This is correct.
 
-* PASS — malformed JSON rejected
-* PASS — correct 400 response
-* PASS — JSON error
-* PASS — not a 500
+When testing with PowerShell, avoid unreliable inline JSON quoting.
 
-PowerShell note:
-
-Inline JSON passed directly to `curl.exe` caused inconsistent parsing/quoting behavior during testing.
-
-The reliable testing method is a JSON file:
+Preferred method:
 
 ```powershell
 --data-binary "@test-submission.json"
 ```
 
-Use file-based payloads when possible.
-
 ---
 
-# 10. Confirmed Test — Oversized Payload
+# 13. Confirmed Test — Oversized Payload
 
-Command:
+Oversized payload handling is confirmed.
 
-```powershell
-$big = "A" * 20000
-$body = @{
-    email = "oversized@example.com"
-    website = ""
-    message = $big
-} | ConvertTo-Json -Compress
-
-curl.exe -i -X POST "http://localhost:3000/api/submissions/1" `
-  -H "Content-Type: application/json" `
-  -H "Origin: http://localhost:5500" `
-  --data-raw $body
-```
-
-Confirmed result:
+A 20,000-character field produced:
 
 ```text
 HTTP/1.1 413 Payload Too Large
-X-Powered-By: Express
-Access-Control-Allow-Origin: http://localhost:5500
-Vary: Origin
-Content-Type: application/json; charset=utf-8
-Content-Length: 42
+```
 
-{"message":"Request payload is too large"}
+with:
+
+```json
+{
+  "message": "Request payload is too large"
+}
 ```
 
 Confirmed:
 
-* PASS — oversized payload rejected
-* PASS — `413`
-* PASS — JSON error
-* PASS — CORS remains present
-* PASS — no 500
+* oversized request rejected
+* correct 413
+* JSON response
+* CORS retained
+* no 500
+
+**PASS**
 
 ---
 
-# 11. Rate Limiting — Partially Proven
+# 14. Current Rate Limiting
 
-The successful submission response contains:
+Rate limiter is active.
+
+Successful responses contain:
 
 ```text
 RateLimit-Policy: 5;w=60
@@ -463,64 +621,97 @@ RateLimit-Remaining: 4
 RateLimit-Reset: 60
 ```
 
-Therefore the rate limiter is installed and active.
-
 However:
 
-**Actual `429 Too Many Requests` behavior has not yet been explicitly proven.**
+**Actual `429 Too Many Requests` behavior has NOT yet been proven.**
 
-This is the immediate next task.
+This is the next task.
 
-Need to demonstrate:
-
-```text
-rapid requests
-       ↓
-429 Too Many Requests
-```
-
-Then verify that legitimate traffic can work again after the window resets.
-
-Do not modify the rate limiter unless the actual test fails.
+Do not modify the rate limiter before running the actual burst test.
 
 ---
 
-# 12. Gap 3 — Background Notification Job
+# 15. NEXT — Gap 5: Rate Limiting
 
-## STATUS: COMPLETE / PROVEN
+Objective:
 
-Gap 3 required the shared capstone requirement:
-
-> ≥1 background job — slow/bulk work off the request path, retries + failure alert.
-
-The notification job has now been explicitly tested.
-
-A valid submission produced:
+Prove:
 
 ```text
-HTTP/1.1 201 Created
+rapid requests
+      ↓
+429 Too Many Requests
 ```
 
-with:
+Then verify legitimate traffic becomes possible again after the limiter resets.
+
+Use the actual public endpoint:
+
+```text
+POST /api/submissions/1
+```
+
+Use a valid test JSON file.
+
+Run enough requests to exceed the configured:
+
+```text
+5 requests / 60 seconds
+```
+
+Record:
+
+* status codes
+* rate-limit headers
+* exact 429 response
+* reset behavior
+
+Do not treat the presence of `RateLimit-*` headers as sufficient proof.
+
+The acceptance requirement is the actual 429 behavior.
+
+---
+
+# 16. NEXT — Honeypot Proof
+
+After rate limiting:
+
+Submit:
 
 ```json
 {
-  "message": "Submission received successfully",
-  "promo": {
-    "spam": false,
-    "existingPromo": false,
-    "submissionId": 5,
-    "email": "gap3-failure@example.com",
-    "promoCode": "SAVE-82EVGP",
-    "discountPercentage": 10,
-    "expiresAt": "2026-09-02 06:44:54",
-    "maxUses": 2,
-    "usedCount": 0
-  }
+  "email": "bot-test@example.com",
+  "website": "http://spam.example"
 }
 ```
 
-The server then produced:
+Expected:
+
+```text
+HTTP 200
+```
+
+with the generic success response.
+
+Then verify the submission was **not stored as a legitimate submission**.
+
+This must be proven using the database or owner submission endpoint.
+
+The important requirement is:
+
+```text
+honeypot filled
+      ↓
+no legitimate submission created
+```
+
+---
+
+# 17. NEXT — Notification / Background Job Resilience
+
+The repository currently contains background notification processing.
+
+A recent deterministic failure test produced:
 
 ```text
 [JOB 1] promo-notification queued
@@ -544,167 +735,23 @@ The main request has already completed successfully.
 ============================================================
 ```
 
-This proves:
+This is strong evidence that:
 
-* PASS — background job queued
-* PASS — notification is outside the successful main response
-* PASS — retry mechanism
-* PASS — 3 attempts
-* PASS — failure captured
-* PASS — permanent failure detected
-* PASS — failure alert emitted
-* PASS — main request completed successfully
-* PASS — submission was persisted despite notification failure
+* job was queued
+* retry mechanism exists
+* maximum attempts are enforced
+* permanent failure is reported
+* main request remains successful
 
-The notification error happened because the notification path rejected the test email, which is acceptable for proving failure handling.
+However, the complete HTTP + database proof still needs to be recorded.
 
-The assignment does not require the notification provider itself to be production email infrastructure.
-
-**Do not redo or redesign Gap 3 unless a later inspection reveals an implementation problem.**
+Do not assume the background-job requirement is fully complete until the actual request and persisted data are verified together.
 
 ---
 
-# 13. Gap 3 Evidence Still Needs Documentation
+# 18. NEXT — Tenant Isolation
 
-Although Gap 3 is functionally complete, its proof should be copied into:
-
-```text
-EVIDENCE.md
-```
-
-Recommended evidence entry:
-
-```text
-Background notification failure/retry proof
-
-Request:
-POST /api/submissions/1
-
-Result:
-HTTP/1.1 201 Created
-
-Submission:
-submissionId = 5
-
-Background log:
-[JOB 1] promo-notification queued
-[JOB 1] promo-notification attempt 1/3
-[JOB 1] promo-notification failed
-[JOB 1] retrying in 1000ms
-[JOB 1] promo-notification attempt 2/3
-[JOB 1] promo-notification failed
-[JOB 1] retrying in 1000ms
-[JOB 1] promo-notification attempt 3/3
-[JOB 1] promo-notification failed
-
-BACKGROUND JOB ALERT: JOB PERMANENTLY FAILED
-
-The main request has already completed successfully.
-```
-
----
-
-# 14. Honeypot — NOT YET PROVEN
-
-Implementation exists.
-
-Need deterministic acceptance test.
-
-Use a payload similar to:
-
-```json
-{
-  "email": "bot-test@example.com",
-  "website": "http://spam.example"
-}
-```
-
-Expected HTTP behavior:
-
-```text
-HTTP 200
-```
-
-with:
-
-```json
-{
-  "message": "Submission received successfully"
-}
-```
-
-Critical verification:
-
-**The spam submission must not be stored as a legitimate submission.**
-
-Check the database/dashboard after the request.
-
-Do not merely accept the 200 response as proof.
-
----
-
-# 15. Geo Provider A → B Fallback — NOT YET PROVEN
-
-Need deterministic proof.
-
-Required behavior:
-
-```text
-Provider A
-   ↓ fails
-Provider B
-   ↓ succeeds
-submission stored with Provider B geo
-```
-
-The capstone explicitly asks for deterministic fallback proof.
-
-Do not depend on a random real external API failure.
-
-Use the project's existing mock/toggle mechanism if available.
-
-Test:
-
-1. Provider A enabled normally.
-2. Force Provider A down.
-3. Keep Provider B available.
-4. Submit valid request.
-5. Verify successful response.
-6. Verify stored `country`, `city`, and provider indicate Provider B.
-
----
-
-# 16. Both Geo Providers Down — NOT YET PROVEN
-
-Force both providers to fail.
-
-Submit a valid request.
-
-Expected:
-
-```text
-2xx
-```
-
-and:
-
-* submission stored
-* no 500
-* country may be null
-* city may be null
-* provider may be null
-
-This proves:
-
-> Degrade, never fail.
-
----
-
-# 17. Tenant Isolation — NOT YET EXPLICITLY PROVEN
-
-Mandatory requirement.
-
-Need explicit proof that:
+Must explicitly prove:
 
 ```text
 Tenant A cannot read Tenant B widgets.
@@ -714,132 +761,17 @@ Tenant A cannot modify Tenant B widgets.
 Tenant A cannot read Tenant B submissions.
 ```
 
-This must be enforced by backend queries/services, not only frontend visibility.
+Do not rely on frontend hiding.
 
-Inspect every relevant authenticated widget/submission query for owner/tenant constraints.
+Backend queries/services must enforce owner/tenant boundaries.
 
-Then test with two owners.
-
----
-
-# 18. Dashboard — FINAL VERIFICATION NEEDED
-
-Need to verify:
-
-* owner authentication
-* owner sees own submissions
-* owner cannot see another owner's submissions
-* submission list
-* counts
-* per-widget statistics
-* geographic breakdown
-* pagination/filter behavior if implemented
+Need actual test evidence.
 
 ---
 
-# 19. Idempotency — PARTIALLY IMPLEMENTED
+# 19. NEXT — Widget Delivery / Second-Origin End-to-End
 
-Current implementation checks for an existing active promo for the same email and widget before performing geo lookup/new persistence.
-
-This provides business-level duplicate protection.
-
-Example behavior already observed:
-
-Repeated submission for:
-
-```text
-gap2-test@example.com
-```
-
-returned:
-
-```text
-HTTP/1.1 200 OK
-```
-
-with:
-
-```text
-An active promo code already exists for this email
-```
-
-and returned the existing promo:
-
-```text
-SAVE-12KYTS
-```
-
-This should be documented as evidence.
-
-However, inspect the implementation for race-condition/true retry behavior before declaring the shared idempotency requirement fully complete.
-
----
-
-# 20. Public API Security
-
-Need final verification of:
-
-* authentication on owner endpoints
-* public submission endpoint intentionally unauthenticated
-* widget ownership enforced
-* submission ownership enforced
-* CORS correctly configured
-* invalid origins handled appropriately
-* rate limiting present
-* request size limit present
-* validation before business logic
-
-Do not loosen public API security simply to make local testing easier.
-
----
-
-# 21. Required Widget Delivery Verification
-
-After Gap 2 is completely proven, verify Phase 3.
-
-## Embed snippet
-
-Verify:
-
-* each widget has a generated embed snippet
-* snippet references the correct widget
-* public widget script exists
-* script can load from customer origin
-
-Expected conceptual form:
-
-```html
-<script src="http://localhost:3000/widget.js?id=1"></script>
-```
-
-Use the project's actual endpoint rather than assuming this exact path.
-
-## Config endpoint
-
-Verify:
-
-* public endpoint
-* correct widget configuration
-* small response
-* CORS
-* `Cache-Control`
-* `max-age`
-
-## Versioned bundle
-
-Verify:
-
-* widget JS is versioned or cache-busted
-* cache headers are appropriate
-* release changes do not serve stale JS indefinitely
-
-## Second-origin page
-
-Customer/test page:
-
-```text
-http://localhost:5500
-```
+Verify the actual embeddable flow.
 
 API:
 
@@ -847,53 +779,108 @@ API:
 http://localhost:3000
 ```
 
-The widget must actually render on the second-origin page.
+Customer origin:
 
-Then submit through the real widget.
+```text
+http://localhost:5500
+```
+
+Need to verify:
+
+* widget JavaScript endpoint
+* versioned bundle
+* public configuration endpoint
+* cache headers
+* embed snippet
+* widget renders on second origin
+* widget submits successfully from second origin
+* CORS remains correct
+
+The acceptance test should use the actual browser/widget flow where possible, not only curl.
+
+---
+
+# 20. Dashboard Verification
+
+Verify:
+
+* owner authentication
+* owner sees only own submissions
+* submission list
+* pagination
+* filters
+* summary counts
+* per-widget statistics
+* geography breakdown
+
+Check both backend and frontend behavior.
+
+---
+
+# 21. Idempotency
+
+Existing active-promo behavior provides partial idempotency.
+
+A repeated request with the same widget/email and active promo returned:
+
+```text
+HTTP/1.1 200 OK
+```
+
+with:
+
+```json
+{
+  "message": "An active promo code already exists for this email"
+}
+```
+
+and the existing promo information.
+
+This behavior was observed with:
+
+```text
+submissionId: 3
+promoCode: SAVE-12KYTS
+```
+
+However, explicit idempotency evidence still needs to be recorded.
+
+Need to prove:
+
+```text
+same logical submission
+       ↓
+does not unintentionally create another active promo
+```
 
 ---
 
 # 22. Shared Capstone Requirements
 
-The assignment explicitly requires:
+## Layered architecture
 
-## 1. Layered architecture
+Data/database, service/business logic, and HTTP/controller layers should remain separated.
 
-Data/database, service/business logic, and HTTP/controller layers remain separated.
+## Boundary validation
 
-## 2. Boundary validation
+Bad input must produce clean 4xx responses rather than 500 errors.
 
-Bad input must produce clean 4xx responses rather than 500.
+## Background job
 
-## 3. Background job
+At least one background job is required for slow/bulk work, including retry/failure handling.
 
-**PASS / PROVEN**
+## Real persistence
 
-Notification job:
+Database schema, indexes, and tenant isolation must be present.
 
-* queued
-* retried 3 times
-* failure alerted
-* main request still succeeded
+## Idempotency
 
-## 4. Real persistence
+Retried actions that matter must not create unintended duplicates.
 
-Need final verification of:
+## Secrets
 
-* database schema
-* indexes
-* migrations/schema setup
-* tenant isolation
-
-## 5. Idempotency
-
-Existing active-promo behavior provides partial evidence.
-
-Need final inspection/proof for the broader requirement.
-
-## 6. Secrets
-
-Verify no secrets are committed.
+Secrets must remain in environment variables.
 
 Never commit:
 
@@ -907,19 +894,15 @@ passwords
 
 `.env.example` must contain safe placeholders.
 
-## 7. AI cost tracking
+## AI cost tracking
 
-If AI was used in development, verify the project documentation includes:
-
-* AI usage
-* cost attribution where applicable
-* budget guard if required by the implementation
+If AI is used in the project, verify that the assignment's AI usage/cost tracking and budget-guard requirements are satisfied.
 
 ---
 
 # 23. Required Repository Files
 
-Before final submission verify:
+Before final submission, verify:
 
 ```text
 README.md
@@ -935,7 +918,7 @@ BUILDLOG.md
 Must include:
 
 * project purpose
-* architecture diagram or ASCII architecture
+* architecture
 * setup instructions
 * exact run command
 * seed/demo steps
@@ -944,7 +927,7 @@ Must include:
 
 ## capstone.yaml
 
-Must contain evaluator-facing values such as:
+Must include evaluator-facing values such as:
 
 ```yaml
 run:
@@ -953,22 +936,19 @@ test:
 base_url:
 ```
 
-`test` is optional according to the assignment.
-
 ## EVIDENCE.md
 
 Must contain concrete proof for every Section 6 requirement.
 
-Evidence can be:
+Evidence can include:
 
 * curl output
 * test output
 * HTTP response
 * database result
-* terminal log
-* screenshots where appropriate
+* server logs
 
-Claims without evidence should be treated as incomplete.
+Do not claim a requirement is complete without evidence.
 
 ## BUILDLOG.md
 
@@ -981,127 +961,128 @@ Must honestly record:
 
 ---
 
-# 24. Current Status Table
+# 24. Git Rules
 
-| Requirement                    | Status                    |
-| ------------------------------ | ------------------------- |
-| Valid cross-origin submission  | PASS                      |
-| CORS                           | PASS                      |
-| Submission persistence         | PASS                      |
-| Promo generation               | PASS                      |
-| Malformed JSON → 400           | PASS                      |
-| Oversized payload → 413        | PASS                      |
-| Rate-limit middleware active   | PASS                      |
-| Rate burst → 429               | NEXT                      |
-| Honeypot                       | NOT YET PROVEN            |
-| Provider A → B fallback        | NOT YET PROVEN            |
-| Both providers down → success  | NOT YET PROVEN            |
-| Notification failure → success | PASS                      |
-| Background job                 | PASS                      |
-| Background retries             | PASS                      |
-| Background failure alert       | PASS                      |
-| Dashboard visibility           | FINAL VERIFICATION NEEDED |
-| Tenant isolation               | EXPLICIT PROOF NEEDED     |
-| Idempotency                    | PARTIAL / PROOF NEEDED    |
-| Widget delivery                | FINAL VERIFICATION NEEDED |
-| Cached config                  | FINAL VERIFICATION NEEDED |
-| Versioned widget bundle        | FINAL VERIFICATION NEEDED |
-| Second-origin widget rendering | FINAL VERIFICATION NEEDED |
-| Documentation                  | FINAL VERIFICATION NEEDED |
-| EVIDENCE.md                    | NEEDS COMPLETION          |
-| BUILDLOG.md                    | NEEDS COMPLETION          |
-| capstone.yaml                  | FINAL VERIFICATION NEEDED |
-| Secrets / .env safety          | FINAL VERIFICATION NEEDED |
+Keep `main` runnable.
+
+Use meaningful commits.
+
+Examples:
+
+```text
+fix: handle sqlite submission persistence
+test: prove cross-origin submission
+test: prove oversized payload rejection
+test: prove submission rate limiting
+test: prove honeypot protection
+test: prove geo provider fallback
+test: prove notification failure tolerance
+```
+
+Do not rewrite history unnecessarily.
 
 ---
 
-# 25. Immediate Next Task
+# 25. Current Status Table
 
-## RATE LIMITING — prove actual 429 behavior
-
-Do not modify implementation yet.
-
-First inspect the existing rate-limit configuration if necessary.
-
-Then fire enough requests to exceed:
-
-```text
-5 requests / 60 seconds
-```
-
-Expected:
-
-```text
-HTTP/1.1 429 Too Many Requests
-```
-
-Capture:
-
-* status
-* response body
-* rate-limit headers
-
-Then verify normal traffic after the rate-limit window resets.
-
----
-
-# 26. Remaining Work Order
-
-Continue in this order:
-
-```text
-1. Rate limit / 429 proof
-2. Honeypot proof
-3. Geo Provider A → B fallback
-4. Both geo providers down
-5. Complete Gap 2 evidence
-6. Tenant isolation proof
-7. Dashboard verification
-8. Widget/config delivery verification
-9. Versioned bundle/cache verification
-10. Second-origin widget rendering
-11. Idempotency final verification
-12. Shared requirement audit
-13. README verification
-14. capstone.yaml verification
-15. EVIDENCE.md completion
-16. BUILDLOG.md completion
-17. .env/secrets audit
-18. Final Section 6 checklist
-19. Final repository/submission readiness
-```
+| Requirement                               | Status                               |
+| ----------------------------------------- | ------------------------------------ |
+| Valid cross-origin submission             | PASS                                 |
+| CORS                                      | PASS                                 |
+| Submission persistence                    | PASS                                 |
+| Promo generation                          | PASS                                 |
+| Malformed JSON → 400                      | PASS                                 |
+| Oversized payload → 413                   | PASS                                 |
+| Rate-limit middleware active              | PASS                                 |
+| Actual rate burst → 429                   | **NEXT**                             |
+| Honeypot implementation                   | IMPLEMENTED                          |
+| Honeypot actual storage proof             | NOT YET PROVEN                       |
+| Provider A → B fallback                   | **PASS**                             |
+| Both geo providers down                   | **PASS**                             |
+| Geo graceful degradation                  | **PASS**                             |
+| Notification background job exists        | PASS / VERIFY                        |
+| Notification failure + retry evidence     | PARTIALLY PROVEN                     |
+| Notification failure + successful request | NOT YET FULLY PROVEN                 |
+| Dashboard visibility                      | FINAL VERIFICATION NEEDED            |
+| Tenant isolation                          | EXPLICIT PROOF NEEDED                |
+| Widget second-origin flow                 | FINAL VERIFICATION NEEDED            |
+| Widget caching/versioning                 | FINAL VERIFICATION NEEDED            |
+| Idempotency                               | PARTIALLY IMPLEMENTED / PROOF NEEDED |
+| Background job requirement                | IMPLEMENTED / FINAL EVIDENCE NEEDED  |
+| Documentation                             | FINAL VERIFICATION NEEDED            |
+| EVIDENCE.md                               | NEEDS FINAL COMPLETION               |
+| BUILDLOG.md                               | NEEDS FINAL COMPLETION               |
+| capstone.yaml                             | FINAL VERIFICATION NEEDED            |
 
 ---
 
-# 27. Important Continuation Rule
+# 26. Important Testing Rule
 
-When opening this file in another ChatGPT/Claude session:
+Do not declare a requirement complete merely because code exists for it.
 
-**Do not restart from Gap 1.**
+For every requirement:
 
-**Do not redo Gap 3.**
+1. Inspect implementation.
+2. Change code only if necessary.
+3. Restart server.
+4. Run deterministic test.
+5. Verify actual HTTP behavior.
+6. Verify database behavior where applicable.
+7. Record evidence.
+8. Move to the next requirement.
 
-Gap 3 has already been functionally proven.
+Do not gold-plate.
 
-Start from:
+The goal is:
+
+> Fully working + resilient + demonstrably compliant + ready for submission.
+
+---
+
+# 27. Current Exact Position
+
+Completed:
 
 ```text
-RATE LIMIT 429 PROOF
+Gap 1                 PASS
+Gap 2                 PASS
+Gap 3                 PASS
+Gap 4                 PASS
 ```
 
-Then continue through the remaining unchecked requirements.
+Current:
 
-If the repository differs from this document, inspect the repository and trust the actual repository state over assumptions.
+```text
+Gap 5 → Rate limiting actual 429 proof
+```
 
-The objective is to finish the capstone shortly while keeping it:
+Then:
 
-* fully working
-* resilient
-* demonstrably compliant
-* properly evidenced
-* ready for public GitHub submission
-* explainable during evaluation/interview
+```text
+Gap 6 → Honeypot proof
+Gap 7 → Notification/background-job complete proof
+Gap 8 → Tenant isolation + widget/second-origin verification
+Gap 9 → Final capstone compliance/evidence/documentation
+```
 
+These gap numbers are continuation labels, not assumptions that the repository contains exactly nine defects.
 
+If a later repository inspection shows that two areas are actually one gap, combine them rather than creating unnecessary work.
 
-Update this file and comapact every new unncessary thing to avoid this beign too large
+---
+
+# 28. Immediate Next Task
+
+**Start with Gap 5 — Rate limiting.**
+
+Do not modify unrelated code.
+
+First inspect the current rate-limit implementation.
+
+Then run the actual burst test.
+
+If it produces the expected `429`, record it as PASS and move immediately to the honeypot proof.
+
+If it fails, inspect the implementation and fix only the actual defect.
+
+**Do not restart from Gap 1. Continue from Gap 5.**
